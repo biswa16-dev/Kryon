@@ -6,6 +6,7 @@ from typing import List, Dict, Any, Optional
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from src.retrieval.hybrid import ScoredChunk
+from src.retrieval.query_utils import normalize_query, token_matches_context
 
 load_dotenv()
 
@@ -207,8 +208,13 @@ class GroundedRAGGenerator:
 
                 stripped = re.sub(r"^(?:[-*•]+|\d+\.)\s+", "", line)
                 cl = cls._clean_latex_and_markdown(stripped)
-                # Strip duplicate pure section title lines
-                if len(cl) <= 15 or cl.lower() == heading_lower or heading_lower.endswith(cl.lower()):
+                # Strip duplicate pure section / numbered subsection heading lines (e.g. "3.3 Passing Criteria")
+                if (
+                    len(cl) <= 15
+                    or cl.lower() == heading_lower
+                    or heading_lower.endswith(cl.lower())
+                    or re.match(r"^(?:\d+(?:\.\d+)*)\s+[A-Za-z][^.!?]{2,55}$", cl)
+                ):
                     i += 1
                     continue
                 # Strip dangling introductory label before a table we already expanded
@@ -300,20 +306,20 @@ class GroundedRAGGenerator:
         if scenario_reply:
             return scenario_reply
 
-        q_lower = query.lower().strip()
+        q_lower = normalize_query(query).lower().strip()
         q_tokens = {
             w for w in re.findall(r"\b[a-z0-9\-]{2,}\b", q_lower)
             if w not in {"what", "when", "where", "which", "how", "will", "happen", "happens",
                          "with", "have", "does", "the", "and", "for", "are", "can", "you", "this", "that"}
         }
 
-        # Rank clean facts by query relevance to answer non-numeric questions directly first
+        # Rank clean facts by query/synonym relevance and concrete threshold density
         scored_sentences = []
         for idx, fact in enumerate(facts):
             f_lower = fact.lower()
-            overlap = sum(1 for t in q_tokens if t in f_lower)
-            # Mildly favor earlier facts on ties
-            score = overlap * 3 - (idx * 0.1)
+            overlap = sum(1 for t in q_tokens if token_matches_context(t, f_lower))
+            has_threshold = 1.5 if re.search(r"\b\d+(?:\.\d+)?%|\d+/\d+", f_lower) else 0.0
+            score = (overlap * 3.0) + has_threshold - (idx * 0.15)
             scored_sentences.append((score, fact))
 
         scored_sentences.sort(key=lambda x: x[0], reverse=True)
@@ -360,27 +366,32 @@ class GroundedRAGGenerator:
         return self._format_with_facts(direct_answer, scored_chunks, facts)
 
     def compute_confidence(self, query: str, scored_chunks: List[ScoredChunk]) -> float:
-        """Multi-signal confidence scoring combining retrieval score and keyword coverage."""
+        """Multi-signal confidence scoring combining retrieval score and typo/synonym-aware keyword coverage."""
         if not scored_chunks:
             return 0.0
 
         top_chunk = scored_chunks[0]
         top_score = top_chunk.score
 
-        query_words = set(re.findall(r"\b[a-z0-9]{2,}\b", query.lower()))
-        stop_words = {"what", "when", "where", "which", "how", "many", "does", "rules",
-                       "policy", "the", "and", "is", "are", "can", "will", "about",
-                       "tell", "me", "please", "bro", "hey", "this", "that", "for"}
+        combined_text = ""
+        for sc in scored_chunks[:3]:
+            combined_text += " " + sc.chunk.text.lower() + " " + sc.chunk.section_heading.lower()
+        text_words = set(re.findall(r"\b[a-z0-9\-]{2,}\b", combined_text))
+
+        norm_query = normalize_query(query, vocab=text_words)
+        query_words = set(re.findall(r"\b[a-z0-9]{2,}\b", norm_query.lower()))
+        stop_words = {
+            "what", "when", "where", "which", "how", "many", "does", "rules",
+            "policy", "the", "and", "is", "are", "can", "will", "about",
+            "tell", "me", "please", "bro", "hey", "this", "that", "for",
+            "explain", "give", "show", "need", "want", "know",
+        }
         filtered_query = [w for w in query_words if w not in stop_words]
 
         if not filtered_query:
             return top_score
 
-        combined_text = ""
-        for sc in scored_chunks[:3]:
-            combined_text += " " + sc.chunk.text.lower() + " " + sc.chunk.section_heading.lower()
-
-        matched_words = [w for w in filtered_query if w in combined_text]
+        matched_words = [w for w in filtered_query if token_matches_context(w, combined_text, text_words=text_words)]
         coverage = len(matched_words) / len(filtered_query)
 
         combined_confidence = (top_score * 0.50) + (coverage * 0.50)

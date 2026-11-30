@@ -1,6 +1,7 @@
 import re
 from typing import List
 from src.retrieval.hybrid import ScoredChunk
+from src.retrieval.query_utils import normalize_query, token_matches_context
 
 
 class CrossEncoderReRanker:
@@ -13,9 +14,10 @@ class CrossEncoderReRanker:
         if not candidates:
             return []
 
-        query_terms = set(re.findall(r"\b[a-z0-9_\-\.]{2,}\b", query.lower()))
+        norm_query = normalize_query(query)
+        query_terms = set(re.findall(r"\b[a-z0-9_\-\.]{2,}\b", norm_query.lower()))
         # Extract numerical tokens (critical for regulation rules like 75%, 65%, 160 credits, etc.)
-        numbers_in_query = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", query.lower()))
+        numbers_in_query = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", norm_query.lower()))
 
         reranked: List[ScoredChunk] = []
 
@@ -27,8 +29,11 @@ class CrossEncoderReRanker:
             chunk_terms = set(re.findall(r"\b[a-z0-9_\-\.]{2,}\b", combined_text))
             chunk_numbers = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", combined_text))
 
-            # Query-document intersection
-            overlap = len(query_terms.intersection(chunk_terms))
+            # Query-document intersection (handles inflections/synonyms like criteria/requirement, calculated/calculation)
+            overlap = sum(
+                1 for t in query_terms
+                if t in chunk_terms or token_matches_context(t, combined_text, text_words=chunk_terms)
+            )
             overlap_ratio = overlap / max(1, len(query_terms))
 
             # Number/regulation threshold exact match boost
@@ -44,17 +49,17 @@ class CrossEncoderReRanker:
 
             # Domain scenario relevance boost (CGPA classification, attendance condonation, pass marks)
             domain_boost = 0.0
-            q_lower = query.lower()
+            q_lower = norm_query.lower()
             if any(term in q_lower for term in ["compan", "placement", "lpa", "ctc", "job", "hire", "career", "package"]):
                 if any(h in combined_text for h in ["placement", "cgpa cutoff", "company name", "lpa", "ctc"]):
                     domain_boost += 0.45
                 elif "filename" in combined_text or "tech companies" in heading:
                     domain_boost += 0.30
             elif any(term in q_lower for term in ["cgpa", "gpa", "sgpa", "standing", "classification", "probation"]):
-                if any(h in heading for h in ["classification", "probation", "standing"]):
+                if any(h in heading for h in ["classification", "probation", "standing", "sgpa", "cgpa", "grade point average"]):
                     domain_boost += 0.35
                 elif "grading" in heading or "calculation" in heading:
-                    domain_boost += 0.15
+                    domain_boost += 0.25
 
             if any(term in q_lower for term in ["attendance", "condon", "absent", "shortage", "write exam"]):
                 if any(h in heading for h in ["attendance", "condonation"]):

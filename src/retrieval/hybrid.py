@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from src.chunking.splitters import TextChunk
 from src.retrieval.bm25 import BM25Retriever
 from src.retrieval.vector_store import FAISSVectorStore
+from src.retrieval.query_utils import expand_query_for_retrieval
 
 
 class ScoredChunk(BaseModel):
@@ -34,8 +35,11 @@ class HybridRetriever:
         - 'bm25': Keyword BM25 search only
         - 'hybrid': Reciprocal Rank Fusion (RRF) + weighted combination
         """
+        vocab = self.bm25.idf.keys() if self.bm25 and self.bm25.idf else None
+        effective_query = expand_query_for_retrieval(query, vocab=vocab)
+
         if search_mode == "semantic":
-            raw_results = self.vector_store.search(query, top_k=top_k * 2)
+            raw_results = self.vector_store.search(effective_query, top_k=top_k * 2)
             filtered = [
                 ScoredChunk(chunk=c, score=s, semantic_score=s, bm25_score=0.0, rank=idx + 1)
                 for idx, (c, s) in enumerate(raw_results)
@@ -44,7 +48,7 @@ class HybridRetriever:
             return filtered[:top_k]
 
         elif search_mode == "bm25":
-            raw_results = self.bm25.search(query, top_k=top_k * 2)
+            raw_results = self.bm25.search(effective_query, top_k=top_k * 2)
             filtered = [
                 ScoredChunk(chunk=c, score=s, semantic_score=0.0, bm25_score=s, rank=idx + 1)
                 for idx, (c, s) in enumerate(raw_results)
@@ -53,8 +57,8 @@ class HybridRetriever:
             return filtered[:top_k]
 
         # Hybrid search with Reciprocal Rank Fusion (RRF, k=60)
-        dense_results = self.vector_store.search(query, top_k=20)
-        bm25_results = self.bm25.search(query, top_k=20)
+        dense_results = self.vector_store.search(effective_query, top_k=20)
+        bm25_results = self.bm25.search(effective_query, top_k=20)
 
         chunk_map: Dict[str, TextChunk] = {}
         dense_ranks: Dict[str, int] = {}
