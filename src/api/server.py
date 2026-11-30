@@ -125,7 +125,7 @@ class RAGSystem:
 
         # 3. Generate grounded answer
         self.generator.confidence_threshold = req.confidence_threshold
-        result = self.generator.generate(req.query, final_chunks)
+        result = self.generator.generate(req.query, final_chunks, corpus_chunks=self.chunks)
         return result
 
 

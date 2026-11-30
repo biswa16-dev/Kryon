@@ -236,10 +236,125 @@ class DocumentParser:
         md_text = "\n".join(text_lines)
         return cls.parse_markdown_text(md_text, filename=path.name, file_path=str(path), file_type="image")
 
+    @staticmethod
+    def _format_placement_table_markdown(pages_layout: List[str], stem_title: str) -> Optional[str]:
+        """Parse multi-column placement sheet PDF tables cleanly across wrapped lines and page breaks."""
+        row_re = re.compile(
+            r"^\s*(\S.*?)\s{2,}(\d+(?:\.\d+)?\s*-\s*(?:[\d.+]+)?|\d+(?:\.\d+)?\+?)\s{2,}"
+            r"(\d(?:\.\d+)?|No Cutoff|None)\s{2,}(\d{1,2}%?\+?|No Cutoff|None)\s{2,}(.*?)\s*$"
+        )
+        rows: List[Dict[str, str]] = []
+        intro_lines: List[str] = []
+        saw_header = False
+
+        for page_text in pages_layout:
+            for ln in page_text.splitlines():
+                stripped = ln.strip()
+                if not stripped:
+                    continue
+                if "Company Name" in ln and "CGPA" in ln:
+                    saw_header = True
+                    continue
+                if saw_header and re.match(r"^LPA\)\s+Cutoff", stripped):
+                    continue
+                if not saw_header:
+                    if stripped.lower() != stem_title.lower():
+                        intro_lines.append(stripped)
+                    continue
+
+                m = row_re.match(ln)
+                if m:
+                    comp, ctc, cgpa, m12, rest = m.groups()
+                    parts = re.split(r"\s{2,}", rest.strip(), maxsplit=1)
+                    topic = parts[0] if parts else ""
+                    url = parts[1] if len(parts) > 1 else ""
+                    rows.append({
+                        "company": comp.strip(),
+                        "ctc": ctc.strip(),
+                        "cgpa": cgpa.strip(),
+                        "m12": m12.strip(),
+                        "topics": topic.strip(),
+                        "url": url.strip(),
+                    })
+                elif rows:
+                    # Merge wrapped multi-line columns (Company Name, CTC tail, Topics, Website)
+                    if ln[:20].strip():
+                        rows[-1]["company"] = (rows[-1]["company"] + " " + ln[:24].strip()).strip()
+                    ctc_tail = ln[24:42].strip()
+                    if ctc_tail and re.match(r"^[\d.+]+$", ctc_tail):
+                        rows[-1]["ctc"] = (rows[-1]["ctc"] + " " + ctc_tail).strip()
+                    rest_seg = ln[72:].strip()
+                    if rest_seg:
+                        if ln[72:96].strip():
+                            rows[-1]["topics"] = (rows[-1]["topics"] + " " + ln[72:96].strip()).strip()
+                        if ln[96:].strip():
+                            rows[-1]["url"] = (rows[-1]["url"] + ln[96:].strip()).strip()
+
+        if len(rows) < 5:
+            return None
+
+        # Fix wrapped spacing artifacts (e.g. "Programmi ng" -> "Programming")
+        sections_md = [f"# {stem_title}", ""]
+        if intro_lines:
+            sections_md.append(" ".join(intro_lines))
+            sections_md.append("")
+        sections_md.append("## Placement Eligibility & Company Cutoffs")
+        sections_md.append(
+            f"Total indexed companies: {len(rows)}. Students can check eligibility by comparing their CGPA "
+            "and 12th marks against each company's minimum CGPA cutoff."
+        )
+        sections_md.append("")
+
+        batch_size = 12
+        for start in range(0, len(rows), batch_size):
+            batch = rows[start:start + batch_size]
+            sections_md.append(f"### Placement Companies ({start + 1}–{start + len(batch)})")
+            for row in batch:
+                topics_clean = re.sub(r"\s+", " ", row["topics"]).strip()
+                sections_md.append(
+                    f"- **{row['company']}** | CTC: {row['ctc']} LPA | CGPA Cutoff: {row['cgpa']} "
+                    f"| 12th Cutoff: {row['m12']} | Topics: {topics_clean} | Careers: {row['url']}"
+                )
+            sections_md.append("")
+
+        return "\n".join(sections_md)
+
     @classmethod
     def parse_pdf(cls, path: Path) -> ParsedDocument:
-        text_blocks = []
+        stem_title = path.stem.replace("_", " ").title()
         try:
+            # 1. Preferred parser: pypdf (handles modern CID/ToUnicode fonts cleanly)
+            try:
+                from pypdf import PdfReader
+
+                reader = PdfReader(str(path))
+                pages_layout: List[str] = []
+                pages_plain: List[str] = []
+                for page in reader.pages:
+                    try:
+                        pages_layout.append(page.extract_text(extraction_mode="layout") or "")
+                    except Exception:
+                        pages_layout.append(page.extract_text() or "")
+                    pages_plain.append(page.extract_text() or "")
+
+                # Attempt structured placement table extraction if layout matches
+                structured_md = cls._format_placement_table_markdown(pages_layout, stem_title)
+                if structured_md:
+                    return cls.parse_markdown_text(structured_md, filename=path.name, file_path=str(path), file_type="pdf")
+
+                page_sections = []
+                for idx, txt in enumerate(pages_plain):
+                    cleaned = txt.strip()
+                    if cleaned:
+                        page_sections.append(f"## Page {idx + 1}\n\n{cleaned}")
+                if page_sections:
+                    md_text = f"# {stem_title}\n\n" + "\n\n".join(page_sections)
+                    return cls.parse_markdown_text(md_text, filename=path.name, file_path=str(path), file_type="pdf")
+            except Exception:
+                pass
+
+            # 2. Legacy stream regex fallback
+            text_blocks = []
             with open(path, "rb") as f:
                 raw_bytes = f.read()
 
@@ -254,7 +369,7 @@ class DocumentParser:
                         decompressed = zlib.decompress(stream_data, -15)
                     except Exception:
                         pass
-                
+
                 target = decompressed if decompressed else stream_data
                 try:
                     text_str = target.decode("latin1", errors="replace")

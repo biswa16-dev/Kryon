@@ -45,7 +45,12 @@ class CrossEncoderReRanker:
             # Domain scenario relevance boost (CGPA classification, attendance condonation, pass marks)
             domain_boost = 0.0
             q_lower = query.lower()
-            if any(term in q_lower for term in ["cgpa", "gpa", "sgpa", "standing", "classification", "probation"]):
+            if any(term in q_lower for term in ["compan", "placement", "lpa", "ctc", "job", "hire", "career", "package"]):
+                if any(h in combined_text for h in ["placement", "cgpa cutoff", "company name", "lpa", "ctc"]):
+                    domain_boost += 0.45
+                elif "filename" in combined_text or "tech companies" in heading:
+                    domain_boost += 0.30
+            elif any(term in q_lower for term in ["cgpa", "gpa", "sgpa", "standing", "classification", "probation"]):
                 if any(h in heading for h in ["classification", "probation", "standing"]):
                     domain_boost += 0.35
                 elif "grading" in heading or "calculation" in heading:

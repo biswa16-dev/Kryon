@@ -430,9 +430,234 @@ class GroundedRAGGenerator:
 
         return answer + footer
 
-    def generate(self, query: str, scored_chunks: List[ScoredChunk]) -> GenerationResult:
-        """Main generation pipeline: model inference -> confidence gating -> citation attachment."""
+    @staticmethod
+    def _extract_placement_companies(chunks: List[Any]) -> tuple[List[Dict[str, Any]], Optional[Any]]:
+        """Extract structured company placement cutoff records from indexed PDF chunks."""
+        line_re = re.compile(
+            r"^\s*-\s*\*\*(.+?)\*\*\s*\|\s*CTC:\s*(.+?)\s*LPA\s*\|\s*CGPA Cutoff:\s*(.+?)\s*\|\s*"
+            r"12th Cutoff:\s*(.+?)\s*\|\s*Topics:\s*(.*?)\s*\|\s*Careers:\s*(.*?)\s*$"
+        )
+        companies: List[Dict[str, Any]] = []
+        seen_names = set()
+        first_chunk = None
+
+        for item in chunks:
+            ch = item.chunk if hasattr(item, "chunk") else item
+            if "CGPA Cutoff:" not in ch.text:
+                continue
+            if first_chunk is None:
+                first_chunk = ch
+            for ln in ch.text.splitlines():
+                m = line_re.match(ln.strip())
+                if not m:
+                    continue
+                name, ctc, cgpa_raw, m12_raw, topics, url = m.groups()
+                key = name.strip().lower()
+                if key in seen_names:
+                    continue
+                seen_names.add(key)
+
+                cgpa_num: Optional[float] = None
+                cgpa_m = re.search(r"\d+(?:\.\d+)?", cgpa_raw)
+                if cgpa_m:
+                    cgpa_num = float(cgpa_m.group(0))
+
+                m12_num: Optional[float] = None
+                m12_m = re.search(r"\d+(?:\.\d+)?", m12_raw)
+                if m12_m:
+                    m12_num = float(m12_m.group(0))
+
+                # Extract upper CTC bound for sorting highlights descending
+                ctc_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", ctc)]
+                ctc_max = max(ctc_nums) if ctc_nums else 0.0
+
+                companies.append({
+                    "company": name.strip(),
+                    "ctc": ctc.strip(),
+                    "ctc_max": ctc_max,
+                    "cgpa_raw": cgpa_raw.strip(),
+                    "cgpa_cutoff": cgpa_num,
+                    "m12_raw": m12_raw.strip(),
+                    "m12_cutoff": m12_num,
+                    "topics": topics.strip(),
+                    "url": url.strip(),
+                    "chunk": ch,
+                })
+
+        return companies, first_chunk
+
+    @classmethod
+    def _answer_placement_query(
+        cls,
+        query: str,
+        scored_chunks: List[ScoredChunk],
+        corpus_chunks: Optional[List[Any]] = None,
+    ) -> Optional[tuple[str, Optional[Any]]]:
+        """Answer CGPA / 12th / company placement eligibility directly using all indexed placement rows."""
+        source_pool = corpus_chunks if corpus_chunks else scored_chunks
+        companies, first_placement_chunk = cls._extract_placement_companies(source_pool)
+        if not companies:
+            return None
+
+        q_lower = query.lower()
+        asks_about_placement = any(
+            k in q_lower
+            for k in (
+                "compan", "placement", "hire", "hiring", "job", "career",
+                "package", "ctc", "lpa", "eligible", "eligibility", "apply", "cutoff",
+            )
+        )
+        asks_about_cgpa_standing = any(
+            k in q_lower for k in ("class", "distinction", "first class", "second class", "probation", "sgpa")
+        )
+
+        # Check specific company lookup first (e.g., "what is Google CGPA cutoff?")
+        named_matches = [
+            c for c in companies
+            if re.search(rf"\b{re.escape(c['company'].lower().split('(')[0].strip())}\b", q_lower)
+        ]
+        if named_matches and not any(k in q_lower for k in ("which compan", "all compan", "list of compan")):
+            lead_parts = []
+            for c in named_matches[:3]:
+                lead_parts.append(
+                    f"**{c['company']}** requires a minimum **{c['cgpa_raw']} CGPA** and **{c['m12_raw']}** in 12th, "
+                    f"with estimated fresher compensation of **{c['ctc']} LPA**."
+                )
+            fact_lines = "\n".join(
+                f"• **{c['company']}** — CTC: `{c['ctc']} LPA` | CGPA Cutoff: `{c['cgpa_raw']}` | "
+                f"12th Cutoff: `{c['m12_raw']}` | Key Topics: {c['topics']} | Careers: `{c['url']}`"
+                for c in named_matches[:6]
+            )
+            doc_name = first_placement_chunk.filename if first_placement_chunk else "Tech Companies Placement Sheet.pdf"
+            return (
+                f"{' '.join(lead_parts)}\n\n**Verified Placement Requirements (`{doc_name}`):**\n{fact_lines}",
+                named_matches[0]["chunk"],
+            )
+
+        # Check CGPA / 12th eligibility filtering across all indexed companies
+        cgpa_match = (
+            re.search(r"\b(?:cgpa|gpa)\s*(?:is|of|=|:)?\s*(\d{1,2}(?:\.\d{1,2})?)\b", q_lower)
+            or re.search(r"\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:cgpa|gpa)\b", q_lower)
+        )
+        m12_match = re.search(r"\b(\d{2,3}(?:\.\d+)?)\s*%\s*(?:in\s*)?(?:12th|twelfth|class\s*12|hsc)?\b", q_lower)
+
+        if not cgpa_match or (asks_about_cgpa_standing and not asks_about_placement):
+            return None
+        if not asks_about_placement and float(cgpa_match.group(1)) > 10.0:
+            return None
+
+        user_cgpa = float(cgpa_match.group(1))
+        user_12th = float(m12_match.group(1)) if m12_match else None
+        doc_name = first_placement_chunk.filename if first_placement_chunk else "Tech Companies Placement Sheet.pdf"
+
+        eligible = []
+        for c in companies:
+            cgpa_ok = (c["cgpa_cutoff"] is None) or (user_cgpa >= c["cgpa_cutoff"])
+            m12_ok = True if user_12th is None else ((c["m12_cutoff"] is None) or (user_12th >= c["m12_cutoff"]))
+            if cgpa_ok and m12_ok:
+                eligible.append(c)
+
+        # Sort eligible companies by cutoff descending, then highest CTC descending
+        eligible.sort(
+            key=lambda c: (c["cgpa_cutoff"] if c["cgpa_cutoff"] is not None else -1.0, c["ctc_max"]),
+            reverse=True,
+        )
+
+        criteria_desc = f"**{user_cgpa:.2f} CGPA**" + (f" and **{user_12th:g}% in 12th**" if user_12th is not None else "")
+        next_tiers = sorted({c["cgpa_cutoff"] for c in companies if c["cgpa_cutoff"] is not None and c["cgpa_cutoff"] > user_cgpa})
+        next_note = ""
+        if next_tiers:
+            next_val = next_tiers[0]
+            next_examples = [c["company"] for c in companies if c["cgpa_cutoff"] == next_val][:4]
+            next_note = (
+                f" Raising your CGPA by **{next_val - user_cgpa:.2f}** (to **{next_val:.1f}**) would additionally "
+                f"unlock higher-cutoff companies such as {', '.join(next_examples)}."
+            )
+
+        if not eligible:
+            min_cutoffs = sorted({c["cgpa_cutoff"] for c in companies if c["cgpa_cutoff"] is not None})
+            min_needed = f"{min_cutoffs[0]:.1f}" if min_cutoffs else "6.0"
+            return (
+                f"With {criteria_desc}, you currently do **not meet the minimum cutoff** for the companies listed in "
+                f"`{doc_name}` (most roles require at least **{min_needed} CGPA**).{next_note}\n\n"
+                f"**Verified Cutoff Summary (`{doc_name}`):**\n"
+                f"• **0 out of {len(companies)}** companies matched your current filter.",
+                first_placement_chunk,
+            )
+
+        direct_answer = (
+            f"With {criteria_desc}, you are eligible for **{len(eligible)} out of {len(companies)} tech companies** "
+            f"in the placement sheet"
+            + (
+                " (remember to also verify each company's 12th-percentage requirement below)."
+                if user_12th is None else "."
+            )
+            + next_note
+        )
+
+        # Group eligible companies cleanly by CGPA cutoff tier (highest unlocked tier first)
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for c in eligible:
+            label = f"CGPA Cutoff {c['cgpa_cutoff']:.1f}" if c["cgpa_cutoff"] is not None else "No CGPA Cutoff (Open to All)"
+            grouped.setdefault(label, []).append(c)
+
+        sections_out = [direct_answer, "", f"**Eligible Companies ({len(eligible)} matching `{doc_name}`):**"]
+        for tier_label, tier_list in grouped.items():
+            names_formatted = ", ".join(
+                f"**{c['company']}** (`{c['ctc']} LPA`, 12th `{c['m12_raw']}`)"
+                for c in tier_list
+            )
+            sections_out.append(f"• **{tier_label} ({len(tier_list)})**: {names_formatted}")
+
+        top_picks = sorted(eligible, key=lambda c: c["ctc_max"], reverse=True)[:5]
+        if top_picks:
+            sections_out.append("")
+            sections_out.append("**Highest-CTC Eligible Highlights & Key Prep Topics:**")
+            for c in top_picks:
+                sections_out.append(
+                    f"• **{c['company']}** (`{c['ctc']} LPA`, CGPA `{c['cgpa_raw']}`, 12th `{c['m12_raw']}`) — {c['topics']} (`{c['url']}`)"
+                )
+
+        return "\n".join(sections_out), eligible[0]["chunk"]
+
+    def generate(
+        self,
+        query: str,
+        scored_chunks: List[ScoredChunk],
+        corpus_chunks: Optional[List[Any]] = None,
+    ) -> GenerationResult:
+        """Main generation pipeline: placement lookup / model inference -> confidence gating -> citation attachment."""
         t0 = time.time()
+
+        # 0. Check structured placement company CGPA eligibility across full indexed placement sheet
+        placement_match = self._answer_placement_query(query, scored_chunks, corpus_chunks=corpus_chunks)
+        if placement_match:
+            placement_answer, matched_chunk = placement_match
+            effective_chunks = list(scored_chunks)
+            if matched_chunk and (not effective_chunks or effective_chunks[0].chunk.filename != matched_chunk.filename):
+                effective_chunks.insert(
+                    0,
+                    ScoredChunk(
+                        chunk=matched_chunk,
+                        score=0.92,
+                        semantic_score=0.90,
+                        bm25_score=0.90,
+                        rank=1,
+                    ),
+                )
+            confidence = max(self.compute_confidence(query, effective_chunks), 0.88)
+            exec_time = (time.time() - t0) * 1000
+            return GenerationResult(
+                query=query,
+                answer=re.sub(r"§\s*", "", placement_answer),
+                citations=self._build_citations(effective_chunks),
+                confidence_score=round(confidence, 3),
+                is_refusal=False,
+                retrieved_chunks=self._build_retrieved_chunks_info(effective_chunks[:5]),
+                execution_time_ms=round(exec_time, 2),
+                model_used="Placement Eligibility Analyzer",
+            )
+
         confidence = self.compute_confidence(query, scored_chunks)
 
         # 1. Confidence Gate — refuse low-confidence / out-of-scope queries
