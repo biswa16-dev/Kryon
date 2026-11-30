@@ -164,11 +164,8 @@ class GroundedRAGGenerator:
             return []
 
         primary = scored_chunks[0].chunk
-        # Include adjacent chunks from the same document/section so tables & sub-lists aren't truncated
-        candidate_chunks = [primary] + [
-            sc.chunk for sc in scored_chunks[1:3]
-            if sc.chunk.filename == primary.filename
-        ]
+        # Include adjacent chunks when primary is short/metadata-only so real facts are always found
+        candidate_chunks = [sc.chunk for sc in scored_chunks[:3]] if len(primary.text.splitlines()) < 8 else [primary]
 
         facts: List[str] = []
         seen = set()
@@ -208,12 +205,13 @@ class GroundedRAGGenerator:
 
                 stripped = re.sub(r"^(?:[-*•]+|\d+\.)\s+", "", line)
                 cl = cls._clean_latex_and_markdown(stripped)
-                # Strip duplicate pure section / numbered subsection heading lines (e.g. "3.3 Passing Criteria")
+                # Strip duplicate pure section / numbered subsection / document metadata label lines
                 if (
                     len(cl) <= 15
                     or cl.lower() == heading_lower
                     or heading_lower.endswith(cl.lower())
                     or re.match(r"^(?:\d+(?:\.\d+)*)\s+[A-Za-z][^.!?]{2,55}$", cl)
+                    or re.match(r"^\*\*(?:Document ID|Authority|Revision|Effective Date|Proposed Effective Date|Applicable Programmes|Regulatory Reference)\b", cl, re.I)
                 ):
                     i += 1
                     continue
@@ -384,7 +382,8 @@ class GroundedRAGGenerator:
             "what", "when", "where", "which", "how", "many", "does", "rules",
             "policy", "the", "and", "is", "are", "can", "will", "about",
             "tell", "me", "please", "bro", "hey", "this", "that", "for",
-            "explain", "give", "show", "need", "want", "know",
+            "explain", "give", "show", "need", "want", "know", "bring",
+            "carry", "take", "get", "have", "happen", "happens", "could", "would",
         }
         filtered_query = [w for w in query_words if w not in stop_words]
 
@@ -395,6 +394,9 @@ class GroundedRAGGenerator:
         coverage = len(matched_words) / len(filtered_query)
 
         combined_confidence = (top_score * 0.50) + (coverage * 0.50)
+        # Prevent single incidental keyword matches (like "fees" in "hostel rent fees") from overriding missing core query concepts
+        if len(filtered_query) >= 2 and coverage < 0.45:
+            combined_confidence = min(combined_confidence, 0.44)
         return float(max(0.0, min(1.0, combined_confidence)))
 
     def _build_citations(self, scored_chunks: List[ScoredChunk], top_n: int = 3) -> List[Citation]:
@@ -637,11 +639,19 @@ class GroundedRAGGenerator:
         scored_chunks: List[ScoredChunk],
         corpus_chunks: Optional[List[Any]] = None,
     ) -> GenerationResult:
-        """Main generation pipeline: placement lookup / model inference -> confidence gating -> citation attachment."""
+        """Main generation pipeline: typo normalization, placement lookup, model/advisor synthesis, and citations."""
         t0 = time.time()
 
+        # Build lightweight vocabulary from available chunks so typos anywhere in the query normalize accurately
+        vocab_source = corpus_chunks if corpus_chunks else [sc.chunk for sc in scored_chunks]
+        corpus_vocab: set[str] = set()
+        for item in vocab_source:
+            ch = item.chunk if hasattr(item, "chunk") else item
+            corpus_vocab.update(re.findall(r"\b[a-z]{4,}\b", f"{ch.section_heading} {ch.text}".lower()))
+        norm_query = normalize_query(query, vocab=corpus_vocab)
+
         # 0. Check structured placement company CGPA eligibility across full indexed placement sheet
-        placement_match = self._answer_placement_query(query, scored_chunks, corpus_chunks=corpus_chunks)
+        placement_match = self._answer_placement_query(norm_query, scored_chunks, corpus_chunks=corpus_chunks)
         if placement_match:
             placement_answer, matched_chunk = placement_match
             effective_chunks = list(scored_chunks)
@@ -656,7 +666,7 @@ class GroundedRAGGenerator:
                         rank=1,
                     ),
                 )
-            confidence = max(self.compute_confidence(query, effective_chunks), 0.88)
+            confidence = max(self.compute_confidence(norm_query, effective_chunks), 0.88)
             exec_time = (time.time() - t0) * 1000
             return GenerationResult(
                 query=query,
@@ -669,7 +679,7 @@ class GroundedRAGGenerator:
                 model_used="Placement Eligibility Analyzer",
             )
 
-        confidence = self.compute_confidence(query, scored_chunks)
+        confidence = self.compute_confidence(norm_query, scored_chunks)
 
         # 1. Confidence Gate — refuse low-confidence / out-of-scope queries
         if confidence < self.confidence_threshold or not scored_chunks:
@@ -700,16 +710,16 @@ class GroundedRAGGenerator:
         # 3. Direct scenario check ensures numeric policy questions (e.g. 62% attendance)
         # receive an accurate, direct evaluation before supporting official facts
         combined_text = "\n".join(sc.chunk.text for sc in scored_chunks[:3])
-        scenario_answer = self._analyze_numeric_scenario(query, combined_text)
+        scenario_answer = self._analyze_numeric_scenario(norm_query, combined_text)
         facts = self._extract_clean_facts(scored_chunks)
 
         if scenario_answer:
             answer = self._format_with_facts(scenario_answer, scored_chunks, facts)
             model_label = "kryon-academic-t5 (Policy Grounded)" if self._model else "Extractive Advisor"
         else:
-            model_out = self._generate_with_model(query, context)
+            model_out = self._generate_with_model(norm_query, context)
             if len(model_out.strip()) < 20:
-                answer = self._extractive_fallback(query, scored_chunks)
+                answer = self._extractive_fallback(norm_query, scored_chunks)
                 model_label = "Extractive Advisor"
             else:
                 direct_clean = self._clean_latex_and_markdown(model_out.strip())

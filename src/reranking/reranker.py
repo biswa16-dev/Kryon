@@ -14,7 +14,10 @@ class CrossEncoderReRanker:
         if not candidates:
             return []
 
-        norm_query = normalize_query(query)
+        candidate_vocab: set[str] = set()
+        for c in candidates:
+            candidate_vocab.update(re.findall(r"\b[a-z]{4,}\b", f"{c.chunk.section_heading} {c.chunk.text}".lower()))
+        norm_query = normalize_query(query, vocab=candidate_vocab)
         query_terms = set(re.findall(r"\b[a-z0-9_\-\.]{2,}\b", norm_query.lower()))
         # Extract numerical tokens (critical for regulation rules like 75%, 65%, 160 credits, etc.)
         numbers_in_query = set(re.findall(r"\b\d+(?:\.\d+)?%?\b", norm_query.lower()))
@@ -69,9 +72,15 @@ class CrossEncoderReRanker:
                 if any(h in heading for h in ["assessment", "grading", "internal"]):
                     domain_boost += 0.30
 
-            if any(term in q_lower for term in ["malpractice", "phone", "mobile", "cheat", "impersonat", "calculator"]):
-                if any(h in heading for h in ["malpractice", "discipline", "prohibited", "hall ticket"]):
+            if any(term in q_lower for term in ["malpractice", "phone", "mobile", "smartwatch", "earbud", "bluetooth", "cheat", "impersonat", "calculator"]):
+                if any(h in heading for h in ["prohibited", "permitted", "articles", "malpractice", "hall ticket", "category"]):
                     domain_boost += 0.35
+                elif "discipline" in heading and len(chunk_text) > 120:
+                    domain_boost += 0.20
+
+            # Penalize tiny cover/metadata-only header chunks so substantive rule sections rank first
+            if len(item.chunk.text.strip()) < 140:
+                domain_boost -= 0.25
 
             if any(term in q_lower for term in ["lab", "laboratory", "experiment", "practical"]):
                 if any(h in heading for h in ["laboratory", "experiment", "practical"]):
