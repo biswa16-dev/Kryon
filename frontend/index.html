@@ -2957,7 +2957,7 @@
             <div class="history-title-wrap">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
               <span>Chat History</span>
-              <span class="history-badge" id="history-badge">4</span>
+              <span class="history-badge" id="history-badge">0</span>
             </div>
             <button class="btn-new-chat" onclick="startNewChat()" title="Start a fresh conversation">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -4102,7 +4102,10 @@
 
     function handleSignOut() {
       localStorage.removeItem("kryon_user");
+      const stream = document.getElementById("chat-stream");
+      if (stream) stream.innerHTML = "";
       syncUserInterface();
+      renderChatHistory();
       closeUserDropdown();
       showView("hero");
     }
@@ -4237,57 +4240,32 @@
     }
 
     // --------------------------------------------------------------------------
-    // CHAT HISTORY MANAGER (Persistent localStorage + Interactive Stream Jump)
+    // CHAT HISTORY MANAGER (Per-User Persistent localStorage + Interactive Stream Jump)
     // --------------------------------------------------------------------------
-    const DEFAULT_HISTORY = [
-      {
-        id: "hist_1",
-        query: "What is the 75% attendance rule and condonation criteria?",
-        time: "Just now",
-        timestamp: Date.now() - 60000,
-        tag: "Attendance",
-        tagClass: "attendance"
-      },
-      {
-        id: "hist_2",
-        query: "Category II examination malpractice penalties and mobile phone rules",
-        time: "25m ago",
-        timestamp: Date.now() - 1500000,
-        tag: "Malpractice",
-        tagClass: "malpractice"
-      },
-      {
-        id: "hist_3",
-        query: "CS301 Systems Programming prerequisites and syllabus breakdown",
-        time: "2h ago",
-        timestamp: Date.now() - 7200000,
-        tag: "Curriculum",
-        tagClass: "curriculum"
-      },
-      {
-        id: "hist_4",
-        query: "Academic probation policy and CGPA threshold below 5.00",
-        time: "Yesterday",
-        timestamp: Date.now() - 86400000,
-        tag: "Grading",
-        tagClass: "grading"
+    function getChatHistoryStorageKey() {
+      try {
+        const user = typeof getKryonUser === "function" ? getKryonUser() : null;
+        const email = user && user.email ? user.email.trim().toLowerCase() : "";
+        return email ? `kryon_chat_history_${email}` : "kryon_chat_history_guest";
+      } catch (e) {
+        return "kryon_chat_history_guest";
       }
-    ];
+    }
 
     function getChatHistory() {
       try {
-        const stored = localStorage.getItem("kryon_chat_history");
-        if (stored) return JSON.parse(stored);
+        const stored = localStorage.getItem(getChatHistoryStorageKey());
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) return parsed;
+        }
       } catch (e) {}
-      try {
-        localStorage.setItem("kryon_chat_history", JSON.stringify(DEFAULT_HISTORY));
-      } catch (e) {}
-      return DEFAULT_HISTORY;
+      return [];
     }
 
     function saveChatHistory(history) {
       try {
-        localStorage.setItem("kryon_chat_history", JSON.stringify(history));
+        localStorage.setItem(getChatHistoryStorageKey(), JSON.stringify(history));
       } catch (e) {}
       renderChatHistory();
     }
@@ -4345,9 +4323,12 @@
       if (badgeEl) badgeEl.textContent = history.length;
 
       if (filtered.length === 0) {
+        const emptyMsg = history.length === 0
+          ? "No search history yet. Ask a question to get started."
+          : "No conversations match your filter.";
         listEl.innerHTML = `
-          <div style="text-align: center; padding: 28px 12px; color: var(--mute); font-size: 12.5px;">
-            No conversations match your filter.
+          <div style="text-align: center; padding: 28px 12px; color: var(--mute); font-size: 12.5px; line-height: 1.5;">
+            ${emptyMsg}
           </div>
         `;
         return;
@@ -4422,6 +4403,7 @@
 
     function clearAllChatHistory() {
       if (confirm("Are you sure you want to clear your local chat history?")) {
+        localStorage.removeItem(getChatHistoryStorageKey());
         localStorage.removeItem("kryon_chat_history");
         saveChatHistory([]);
       }
@@ -5083,6 +5065,7 @@
     }
 
     function confirmClearHistoryInSettings() {
+      localStorage.removeItem(getChatHistoryStorageKey());
       localStorage.removeItem("kryon_chat_history");
       saveChatHistory([]);
       document.getElementById("settings-history-count").innerText = "0";
