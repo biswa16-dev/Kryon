@@ -21,5 +21,19 @@
       }
       return nativeFetch(input, init);
     };
+
+    // Pre-warm Render free-tier backend quietly on page load (throttled to 5 min)
+    try {
+      const now = Date.now();
+      const lastPing = Number(sessionStorage.getItem("kryon_api_warmed_at") || "0");
+      if (!lastPing || now - lastPing > 300000) {
+        sessionStorage.setItem("kryon_api_warmed_at", String(now));
+        nativeFetch(window.kryonApiUrl("/api/v1/health"), {
+          method: "GET",
+          mode: "cors",
+          keepalive: true
+        }).catch(() => {});
+      }
+    } catch (e) {}
   }
 })();

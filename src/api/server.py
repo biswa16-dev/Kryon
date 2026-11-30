@@ -1,8 +1,10 @@
 import os
 import time
+import json
+import base64
 import secrets
 import smtplib
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -470,7 +472,6 @@ oauth_results: Dict[str, Dict[str, Any]] = {}
 
 
 def _get_google_oauth_config() -> Dict[str, str]:
-    load_dotenv(override=True)
     port = os.getenv("PORT", "8000").strip()
     render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
     default_redirect = (
@@ -503,6 +504,36 @@ def _cleanup_oauth_stores() -> None:
         oauth_results.pop(k, None)
 
 
+_oauth_http_client: Optional[httpx.AsyncClient] = None
+
+
+def _get_oauth_http_client() -> httpx.AsyncClient:
+    global _oauth_http_client
+    if _oauth_http_client is None or _oauth_http_client.is_closed:
+        _oauth_http_client = httpx.AsyncClient(
+            timeout=10.0,
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+        )
+    return _oauth_http_client
+
+
+def _decode_google_id_token(id_token: str) -> Optional[Dict[str, Any]]:
+    """Extract profile claims from Google's OIDC id_token returned directly by /token."""
+    if not id_token or "." not in id_token:
+        return None
+    try:
+        parts = id_token.split(".")
+        if len(parts) < 2:
+            return None
+        payload_b64 = parts[1] + ("=" * ((4 - len(parts[1]) % 4) % 4))
+        claims = json.loads(base64.urlsafe_b64decode(payload_b64.encode("ascii")).decode("utf-8"))
+        if claims.get("email"):
+            return claims
+    except Exception:
+        pass
+    return None
+
+
 @app.get("/api/v1/auth/google/status")
 def google_oauth_status():
     cfg = _get_google_oauth_config()
@@ -513,7 +544,12 @@ def google_oauth_status():
 
 
 @app.get("/api/v1/auth/google/login")
-def google_oauth_login(request: Request, mode: str = "login", origin: str = ""):
+def google_oauth_login(
+    request: Request,
+    mode: str = "login",
+    origin: str = "",
+    select_account: bool = False,
+):
     _cleanup_oauth_stores()
     cfg = _get_google_oauth_config()
     safe_mode = "signup" if mode == "signup" else "login"
@@ -530,15 +566,18 @@ def google_oauth_login(request: Request, mode: str = "login", origin: str = ""):
         "created_at": time.time(),
     }
 
-    params = urlencode({
+    oauth_query: Dict[str, str] = {
         "client_id": cfg["client_id"],
         "redirect_uri": cfg["redirect_uri"],
         "response_type": "code",
         "scope": "openid email profile",
         "state": state,
         "access_type": "online",
-        "prompt": "select_account",
-    })
+    }
+    if select_account:
+        oauth_query["prompt"] = "select_account"
+
+    params = urlencode(oauth_query)
     return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
 
 
@@ -551,9 +590,10 @@ async def google_oauth_callback(
     _cleanup_oauth_stores()
     cfg = _get_google_oauth_config()
     state_data = oauth_states.pop(state, None) if state else None
+    default_origin = os.getenv("FRONTEND_URL", "").strip().rstrip("/") or f"http://localhost:{cfg['port']}"
 
     if not state_data:
-        return RedirectResponse(url=f"http://localhost:{cfg['port']}/signup.html?mode=login&auth_error=invalid_state")
+        return RedirectResponse(url=f"{default_origin}/signup.html?mode=login&auth_error=invalid_state")
 
     safe_origin = state_data["origin"]
     safe_mode = state_data["mode"]
@@ -565,21 +605,26 @@ async def google_oauth_callback(
         return RedirectResponse(url=f"{safe_origin}/signup.html?mode={safe_mode}&auth_error=not_configured")
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            token_resp = await client.post(
-                "https://oauth2.googleapis.com/token",
-                data={
-                    "code": code,
-                    "client_id": cfg["client_id"],
-                    "client_secret": cfg["client_secret"],
-                    "redirect_uri": cfg["redirect_uri"],
-                    "grant_type": "authorization_code",
-                },
-            )
-            if token_resp.status_code != 200:
-                return RedirectResponse(url=f"{safe_origin}/signup.html?mode={safe_mode}&auth_error=token_exchange_failed")
+        client = _get_oauth_http_client()
+        token_resp = await client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": cfg["client_id"],
+                "client_secret": cfg["client_secret"],
+                "redirect_uri": cfg["redirect_uri"],
+                "grant_type": "authorization_code",
+            },
+        )
+        if token_resp.status_code != 200:
+            return RedirectResponse(url=f"{safe_origin}/signup.html?mode={safe_mode}&auth_error=token_exchange_failed")
 
-            access_token = token_resp.json().get("access_token")
+        token_data = token_resp.json()
+        profile = _decode_google_id_token(token_data.get("id_token", ""))
+
+        # Fallback to /userinfo only when id_token lacks profile claims
+        if not profile:
+            access_token = token_data.get("access_token")
             if not access_token:
                 return RedirectResponse(url=f"{safe_origin}/signup.html?mode={safe_mode}&auth_error=token_exchange_failed")
 
@@ -611,22 +656,21 @@ async def google_oauth_callback(
     else:
         initials = "K"
 
-    one_time_token = secrets.token_urlsafe(32)
-    oauth_results[one_time_token] = {
-        "mode": safe_mode,
-        "created_at": time.time(),
-        "user": {
-            "name": full_name,
-            "firstName": first_name,
-            "lastName": last_name,
-            "email": email,
-            "initials": initials,
-            "picture": profile.get("picture", ""),
-            "authType": "google",
-        },
+    user_payload = {
+        "name": full_name,
+        "firstName": first_name,
+        "lastName": last_name,
+        "email": email,
+        "initials": initials,
+        "picture": profile.get("picture", ""),
+        "authType": "google",
     }
 
-    return RedirectResponse(url=f"{safe_origin}/signup.html?mode={safe_mode}&google_token={one_time_token}")
+    # Deliver profile in URL fragment so frontend signs in synchronously without an extra /result fetch
+    auth_envelope = json.dumps({"mode": safe_mode, "user": user_payload}, separators=(",", ":"))
+    encoded_auth = base64.urlsafe_b64encode(auth_envelope.encode("utf-8")).decode("ascii").rstrip("=")
+
+    return RedirectResponse(url=f"{safe_origin}/signup.html?mode={safe_mode}#google_auth={quote(encoded_auth, safe='')}")
 
 
 @app.get("/api/v1/auth/google/result")
