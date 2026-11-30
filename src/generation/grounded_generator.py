@@ -1,8 +1,9 @@
 import os
 import re
+import threading
 import time
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from src.retrieval.hybrid import ScoredChunk
@@ -62,6 +63,14 @@ class GroundedRAGGenerator:
         self.max_new_tokens = max_new_tokens
         self.model_dir = Path(model_dir)
         self.enable_local_model = os.getenv("ENABLE_LOCAL_MODEL", "true").lower() in ("true", "1", "yes")
+        self.hf_model_repo = os.getenv("HF_MODEL_REPO", "").strip()
+        self.remote_model_url = os.getenv("REMOTE_MODEL_URL", "").strip().rstrip("/")
+        self.remote_model_token = os.getenv("REMOTE_MODEL_TOKEN", "").strip()
+        try:
+            self.remote_model_timeout = float(os.getenv("REMOTE_MODEL_TIMEOUT", "22.0"))
+        except ValueError:
+            self.remote_model_timeout = 22.0
+        self._last_warmup_ts = 0.0
         self._model = None
         self._tokenizer = None
         self._torch = None
@@ -69,27 +78,38 @@ class GroundedRAGGenerator:
         self._load_model()
 
     def _load_model(self):
-        """Load the fine-tuned flan-t5-base model from disk when enabled and available."""
-        if not self.enable_local_model:
-            print("[Generator] Local model loading disabled (ENABLE_LOCAL_MODEL=false) — using extractive fallback")
-            return
+        """Load local or HF Hub flan-t5-base weights when enabled, or configure remote HF Space inference."""
+        if self.enable_local_model:
+            model_source: Optional[str] = None
+            if self.model_dir.exists() and (self.model_dir / "model.safetensors").exists():
+                model_source = str(self.model_dir)
+            elif self.hf_model_repo:
+                model_source = self.hf_model_repo
 
-        if self.model_dir.exists() and (self.model_dir / "model.safetensors").exists():
-            try:
-                import torch
-                from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+            if model_source:
+                try:
+                    import torch
+                    from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
 
-                self._torch = torch
-                self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-                self._tokenizer = AutoTokenizer.from_pretrained(str(self.model_dir))
-                self._model = AutoModelForSeq2SeqLM.from_pretrained(str(self.model_dir))
-                self._model.to(self._device)
-                self._model.eval()
-                print(f"[Generator] Loaded fine-tuned model from {self.model_dir}")
-            except Exception as e:
-                print(f"[Generator] Model load failed: {e}")
+                    self._torch = torch
+                    self._device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+                    self._tokenizer = AutoTokenizer.from_pretrained(model_source)
+                    self._model = AutoModelForSeq2SeqLM.from_pretrained(model_source)
+                    self._model.to(self._device)
+                    self._model.eval()
+                    print(f"[Generator] Loaded fine-tuned model from {model_source}")
+                    return
+                except Exception as e:
+                    print(f"[Generator] Model load failed from {model_source}: {e}")
+            else:
+                print(f"[Generator] No local model found at {self.model_dir}")
         else:
-            print(f"[Generator] No model found at {self.model_dir} — will use extractive fallback")
+            print("[Generator] Local model loading disabled (ENABLE_LOCAL_MODEL=false)")
+
+        if self.remote_model_url:
+            print(f"[Generator] Using remote HF Space T5 endpoint: {self.remote_model_url}")
+        else:
+            print("[Generator] No remote T5 endpoint configured — will use extractive fallback")
 
     def _build_context(self, scored_chunks: List[ScoredChunk]) -> str:
         """Build a context string from the top retrieved chunks."""
@@ -146,6 +166,70 @@ class GroundedRAGGenerator:
 
         answer = self._tokenizer.decode(outputs[0], skip_special_tokens=True)
         return answer.strip()
+
+    def warmup_remote(self) -> None:
+        """Fire a non-blocking wake-up ping to the remote HF Space endpoint (throttled)."""
+        if not self.remote_model_url or self._model is not None:
+            return
+        now = time.time()
+        if now - self._last_warmup_ts < 45.0:
+            return
+        self._last_warmup_ts = now
+
+        def _ping() -> None:
+            try:
+                import httpx
+                httpx.get(f"{self.remote_model_url}/health", timeout=4.0, follow_redirects=True)
+            except Exception:
+                pass
+
+        threading.Thread(target=_ping, daemon=True).start()
+
+    def _generate_remote(self, query: str, context: str) -> str:
+        """Call the deployed Hugging Face Space inference service for fine-tuned T5 output."""
+        if not self.remote_model_url:
+            return ""
+        try:
+            import httpx
+
+            headers = {"Content-Type": "application/json"}
+            if self.remote_model_token:
+                headers["Authorization"] = f"Bearer {self.remote_model_token}"
+
+            payload = {
+                "query": query,
+                "context": context,
+                "max_new_tokens": min(self.max_new_tokens, 260),
+                "num_beams": 4,
+            }
+            resp = httpx.post(
+                f"{self.remote_model_url}/generate",
+                json=payload,
+                headers=headers,
+                timeout=self.remote_model_timeout,
+                follow_redirects=True,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                return (data.get("answer") or "").strip()
+            print(f"[Generator] Remote HF Space returned status {resp.status_code}: {resp.text[:160]}")
+        except Exception as e:
+            print(f"[Generator] Remote HF Space inference unavailable: {e}")
+        return ""
+
+    def _generate_with_source(self, query: str, context: str) -> Tuple[str, str]:
+        """Generate answer using local fine-tuned model first, then remote HF Space."""
+        if self._model is not None:
+            local_out = self._generate_with_model(query, context)
+            if local_out:
+                return local_out, "kryon-academic-t5 (flan-t5-base + LoRA)"
+
+        if self.remote_model_url:
+            remote_out = self._generate_remote(query, context)
+            if remote_out:
+                return remote_out, "kryon-academic-t5 (Hugging Face Space)"
+
+        return "", ""
 
     @staticmethod
     def _clean_latex_and_markdown(text: str) -> str:
@@ -715,16 +799,16 @@ class GroundedRAGGenerator:
 
         if scenario_answer:
             answer = self._format_with_facts(scenario_answer, scored_chunks, facts)
-            model_label = "kryon-academic-t5 (Policy Grounded)" if self._model else "Extractive Advisor"
+            model_label = "kryon-academic-t5 (Policy Grounded)" if self._model else "Policy Rule Evaluator"
         else:
-            model_out = self._generate_with_model(norm_query, context)
+            model_out, active_model_label = self._generate_with_source(norm_query, context)
             if len(model_out.strip()) < 20:
                 answer = self._extractive_fallback(norm_query, scored_chunks)
                 model_label = "Extractive Advisor"
             else:
                 direct_clean = self._clean_latex_and_markdown(model_out.strip())
                 answer = self._format_with_facts(direct_clean, scored_chunks, facts)
-                model_label = "kryon-academic-t5 (flan-t5-base + LoRA)"
+                model_label = active_model_label
 
         # Strip section symbol (§) cleanly from generated responses
         answer = re.sub(r"§\s*", "", answer)

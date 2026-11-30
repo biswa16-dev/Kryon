@@ -169,12 +169,20 @@ rag_system = RAGSystem()
 
 @app.get("/api/v1/health")
 def health_check():
+    rag_system.generator.warmup_remote()
+    if rag_system.generator._model is not None:
+        model_backend = "local-t5"
+    elif rag_system.generator.remote_model_url:
+        model_backend = "hf-space-t5"
+    else:
+        model_backend = "extractive"
     return {
         "status": "healthy",
         "documents_indexed": len(rag_system.parsed_docs),
         "chunks_indexed": len(rag_system.chunks),
         "vector_index_size": rag_system.vector_store.index.ntotal,
         "bm25_corpus_size": rag_system.bm25.corpus_size,
+        "model_backend": model_backend,
     }
 
 
