@@ -5,6 +5,8 @@ import threading
 import time
 from typing import Optional
 
+os.environ.setdefault("HF_HOME", "/tmp/huggingface")
+
 import torch
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
