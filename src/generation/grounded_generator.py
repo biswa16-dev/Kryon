@@ -193,7 +193,7 @@ class GroundedRAGGenerator:
 
             tok = Tokenizer.from_file(str(tok_path))
             tok.no_padding()
-            tok.enable_truncation(max_length=512)
+            tok.enable_truncation(max_length=340)
             translator = ctranslate2.Translator(
                 str(ct2_path),
                 device="cpu",
@@ -333,12 +333,16 @@ class GroundedRAGGenerator:
                 "Answer:"
             )
             tokens = self._ct2_tokenizer.encode(prompt).tokens
+            try:
+                beam_size = max(1, min(4, int(os.getenv("CT2_BEAM_SIZE", "1"))))
+            except ValueError:
+                beam_size = 1
             out = self._ct2_translator.translate_batch(
                 [tokens],
-                beam_size=4,
-                max_decoding_length=min(self.max_new_tokens, 220),
+                beam_size=beam_size,
+                max_decoding_length=min(self.max_new_tokens, 130),
                 no_repeat_ngram_size=3,
-                length_penalty=1.2,
+                length_penalty=1.0 if beam_size == 1 else 1.2,
             )
             hyp_tokens = out[0].hypotheses[0]
             hyp_ids = [
