@@ -1,5 +1,6 @@
 import os
 import re
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -63,6 +64,8 @@ class GroundedRAGGenerator:
         self.max_new_tokens = max_new_tokens
         self.model_dir = Path(model_dir)
         self.enable_local_model = os.getenv("ENABLE_LOCAL_MODEL", "true").lower() in ("true", "1", "yes")
+        self.enable_ct2_model = os.getenv("ENABLE_CT2_MODEL", "true").lower() in ("true", "1", "yes")
+        self.ct2_model_dir = Path(os.getenv("CT2_MODEL_DIR", "models/kryon-academic-t5-ct2"))
         self.hf_model_repo = os.getenv("HF_MODEL_REPO", "").strip()
         self.remote_model_url = os.getenv("REMOTE_MODEL_URL", "").strip().rstrip("/")
         self.remote_model_token = os.getenv("REMOTE_MODEL_TOKEN", "").strip()
@@ -75,15 +78,19 @@ class GroundedRAGGenerator:
         self._tokenizer = None
         self._torch = None
         self._device = "cpu"
+        self._ct2_translator = None
+        self._ct2_tokenizer = None
+        self._ct2_loading = False
+        self._ct2_ready_event = threading.Event()
         self._load_model()
 
     def _load_model(self):
-        """Load local or HF Hub flan-t5-base weights when enabled, or configure remote HF Space inference."""
+        """Load local PyTorch T5, lightweight INT8 CTranslate2 T5, or remote endpoint."""
         if self.enable_local_model:
             model_source: Optional[str] = None
             if self.model_dir.exists() and (self.model_dir / "model.safetensors").exists():
                 model_source = str(self.model_dir)
-            elif self.hf_model_repo:
+            elif self.hf_model_repo and not self.enable_ct2_model:
                 model_source = self.hf_model_repo
 
             if model_source:
@@ -97,19 +104,111 @@ class GroundedRAGGenerator:
                     self._model = AutoModelForSeq2SeqLM.from_pretrained(model_source)
                     self._model.to(self._device)
                     self._model.eval()
+                    self._ct2_ready_event.set()
                     print(f"[Generator] Loaded fine-tuned model from {model_source}")
                     return
                 except Exception as e:
                     print(f"[Generator] Model load failed from {model_source}: {e}")
             else:
-                print(f"[Generator] No local model found at {self.model_dir}")
+                print(f"[Generator] No local PyTorch model loaded from {self.model_dir}")
         else:
-            print("[Generator] Local model loading disabled (ENABLE_LOCAL_MODEL=false)")
+            print("[Generator] Local PyTorch model loading disabled (ENABLE_LOCAL_MODEL=false)")
 
+        has_local_ct2 = (self.ct2_model_dir / "model.bin").exists()
+        if self.enable_ct2_model and (has_local_ct2 or self.hf_model_repo):
+            self._ct2_loading = True
+            threading.Thread(target=self._load_ct2_worker, daemon=True).start()
+            print(
+                f"[Generator] Initializing INT8 CTranslate2 kryon-academic-t5 "
+                f"({'local' if has_local_ct2 else self.hf_model_repo})"
+            )
+            return
+
+        self._ct2_ready_event.set()
         if self.remote_model_url:
             print(f"[Generator] Using remote HF Space T5 endpoint: {self.remote_model_url}")
         else:
-            print("[Generator] No remote T5 endpoint configured — will use extractive fallback")
+            print("[Generator] No local/INT8/remote T5 model configured — will use extractive fallback")
+
+    def _download_ct2_files_from_hf(self, cache_dir: Path) -> Tuple[Optional[Path], Optional[Path]]:
+        """Stream INT8 CTranslate2 model artifacts directly from Hugging Face Hub via HTTPS."""
+        import httpx
+
+        files = [
+            "ct2-int8/config.json",
+            "ct2-int8/shared_vocabulary.json",
+            "tokenizer.json",
+            "ct2-int8/model.bin",
+        ]
+        headers: Dict[str, str] = {}
+        hf_token = os.getenv("HF_TOKEN", "").strip()
+        if hf_token:
+            headers["Authorization"] = f"Bearer {hf_token}"
+
+        for rel in files:
+            dest = cache_dir / rel
+            if dest.exists() and dest.stat().st_size > 0:
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            part = dest.with_suffix(dest.suffix + ".part")
+            url = f"https://huggingface.co/{self.hf_model_repo}/resolve/main/{rel}"
+            with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=60.0) as resp:
+                resp.raise_for_status()
+                with open(part, "wb") as fh:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                        fh.write(chunk)
+            os.replace(part, dest)
+            print(f"[Generator] Downloaded {rel} ({dest.stat().st_size / (1024 * 1024):.1f} MB)")
+
+        ct2_dir = cache_dir / "ct2-int8"
+        tok_file = cache_dir / "tokenizer.json"
+        if (ct2_dir / "model.bin").exists() and tok_file.exists():
+            return ct2_dir, tok_file
+        return None, None
+
+    def _load_ct2_worker(self) -> None:
+        """Load INT8 CTranslate2 model + Rust tokenizer in a background thread."""
+        try:
+            import ctranslate2
+            from tokenizers import Tokenizer
+
+            ct2_path: Optional[Path] = None
+            tok_path: Optional[Path] = None
+
+            if (self.ct2_model_dir / "model.bin").exists():
+                ct2_path = self.ct2_model_dir
+                for candidate in (self.ct2_model_dir / "tokenizer.json", self.model_dir / "tokenizer.json"):
+                    if candidate.exists():
+                        tok_path = candidate
+                        break
+
+            if (ct2_path is None or tok_path is None) and self.hf_model_repo:
+                cache_dir = Path(os.getenv("CT2_CACHE_DIR", str(Path(tempfile.gettempdir()) / "kryon_ct2_model")))
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                ct2_path, tok_path = self._download_ct2_files_from_hf(cache_dir)
+
+            if ct2_path is None or tok_path is None:
+                print("[Generator] INT8 CTranslate2 files not found — falling back")
+                return
+
+            tok = Tokenizer.from_file(str(tok_path))
+            tok.no_padding()
+            tok.enable_truncation(max_length=512)
+            translator = ctranslate2.Translator(
+                str(ct2_path),
+                device="cpu",
+                compute_type="int8",
+                intra_threads=2,
+                inter_threads=1,
+            )
+            self._ct2_tokenizer = tok
+            self._ct2_translator = translator
+            print(f"[Generator] INT8 CTranslate2 kryon-academic-t5 ready from {ct2_path}")
+        except Exception as e:
+            print(f"[Generator] INT8 CTranslate2 load failed: {e}")
+        finally:
+            self._ct2_loading = False
+            self._ct2_ready_event.set()
 
     def _build_context(self, scored_chunks: List[ScoredChunk]) -> str:
         """Build a context string from the top retrieved chunks."""
@@ -217,12 +316,53 @@ class GroundedRAGGenerator:
             print(f"[Generator] Remote HF Space inference unavailable: {e}")
         return ""
 
+    def _generate_with_ct2(self, query: str, context: str) -> str:
+        """Generate an answer using the INT8 CTranslate2 quantized kryon-academic-t5 model."""
+        if self.enable_ct2_model and not self._ct2_ready_event.is_set():
+            self._ct2_ready_event.wait(timeout=15.0)
+
+        if self._ct2_translator is None or self._ct2_tokenizer is None:
+            return ""
+
+        try:
+            clean_context = self._to_t5_ascii(context)
+            prompt = (
+                "Answer the following academic question based on the given context.\n\n"
+                f"Context: {clean_context}\n\n"
+                f"Question: {query}\n\n"
+                "Answer:"
+            )
+            tokens = self._ct2_tokenizer.encode(prompt).tokens
+            out = self._ct2_translator.translate_batch(
+                [tokens],
+                beam_size=4,
+                max_decoding_length=min(self.max_new_tokens, 220),
+                no_repeat_ngram_size=3,
+                length_penalty=1.2,
+            )
+            hyp_tokens = out[0].hypotheses[0]
+            hyp_ids = [
+                tid
+                for t in hyp_tokens
+                for tid in (self._ct2_tokenizer.token_to_id(t),)
+                if tid is not None
+            ]
+            return self._ct2_tokenizer.decode(hyp_ids, skip_special_tokens=True).strip()
+        except Exception as e:
+            print(f"[Generator] INT8 CTranslate2 generation failed: {e}")
+            return ""
+
     def _generate_with_source(self, query: str, context: str) -> Tuple[str, str]:
-        """Generate answer using local fine-tuned model first, then remote HF Space."""
+        """Generate answer via PyTorch T5, INT8 CTranslate2 T5, or optional remote endpoint."""
         if self._model is not None:
             local_out = self._generate_with_model(query, context)
             if local_out:
                 return local_out, "kryon-academic-t5 (flan-t5-base + LoRA)"
+
+        if self.enable_ct2_model:
+            ct2_out = self._generate_with_ct2(query, context)
+            if ct2_out:
+                return ct2_out, "kryon-academic-t5 (flan-t5-base INT8)"
 
         if self.remote_model_url:
             remote_out = self._generate_remote(query, context)
@@ -235,11 +375,19 @@ class GroundedRAGGenerator:
     def _clean_latex_and_markdown(text: str) -> str:
         """Convert LaTeX snippets or noisy markdown tokens into clean readable prose."""
         cleaned = text.replace("$$", "")
+        cleaned = re.sub(r"\\text\{([^}]+)\}", r"\1", cleaned)
         cleaned = re.sub(r"\\frac\{([^}]+)\}\{([^}]+)\}", r"(\1) / (\2)", cleaned)
         cleaned = cleaned.replace(r"\sum", "Σ").replace(r"\times", "×")
         cleaned = re.sub(r"\$([A-Za-z0-9_]+)\$", r"\1", cleaned)
         cleaned = re.sub(r"§\s*", "", cleaned)
         return cleaned.strip()
+
+    @classmethod
+    def _to_t5_ascii(cls, text: str) -> str:
+        """Normalize symbols into clean ASCII tokens so T5 SentencePiece preserves operators."""
+        cleaned = cls._clean_latex_and_markdown(text)
+        cleaned = cleaned.replace("Σ", "sum ").replace("×", "*")
+        return re.sub(r"\s{2,}", " ", cleaned).strip()
 
     @classmethod
     def _extract_clean_facts(cls, scored_chunks: List[ScoredChunk], max_points: int = 7) -> List[str]:

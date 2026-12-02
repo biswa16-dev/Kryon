@@ -172,6 +172,10 @@ def health_check():
     rag_system.generator.warmup_remote()
     if rag_system.generator._model is not None:
         model_backend = "local-t5"
+    elif rag_system.generator._ct2_translator is not None:
+        model_backend = "ct2-int8-t5"
+    elif rag_system.generator._ct2_loading:
+        model_backend = "ct2-int8-loading"
     elif rag_system.generator.remote_model_url:
         model_backend = "hf-space-t5"
     else:

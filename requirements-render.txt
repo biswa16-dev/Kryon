@@ -10,3 +10,5 @@ scipy>=1.10.0
 pillow>=9.5.0
 pypdf>=4.0.0
 python-multipart>=0.0.6
+ctranslate2>=4.0.0
+tokenizers>=0.15.0
