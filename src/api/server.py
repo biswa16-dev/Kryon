@@ -52,9 +52,15 @@ class RAGSystem:
         self.retriever = HybridRetriever(self.vector_store, self.bm25)
         self.reranker = CrossEncoderReRanker()
         self.generator = GroundedRAGGenerator()
-        self.evaluator = RAGEvaluator(raw_data_dir=str(self.data_dir))
+        self._evaluator: Optional[RAGEvaluator] = None
         self.cached_experiments: List[Dict[str, Any]] = []
         self.load_and_index()
+
+    @property
+    def evaluator(self) -> RAGEvaluator:
+        if self._evaluator is None:
+            self._evaluator = RAGEvaluator(raw_data_dir=str(self.data_dir))
+        return self._evaluator
 
     def load_and_index(self, chunk_size: Optional[int] = None, chunk_overlap: Optional[int] = None):
         chunk_size = chunk_size or int(os.getenv("CHUNK_SIZE", "512"))

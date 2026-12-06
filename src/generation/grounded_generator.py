@@ -1,6 +1,6 @@
+import gc
 import os
 import re
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -84,6 +84,38 @@ class GroundedRAGGenerator:
         self._ct2_ready_event = threading.Event()
         self._load_model()
 
+    @staticmethod
+    def _get_container_memory_limit_mb() -> Optional[float]:
+        """Return Linux cgroup memory limit in MiB when running in a constrained container."""
+        for cgroup_path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+            try:
+                raw = Path(cgroup_path).read_text(encoding="utf-8").strip()
+            except OSError:
+                continue
+            if not raw or raw == "max":
+                continue
+            try:
+                limit_bytes = int(raw)
+            except ValueError:
+                continue
+            # Ignore kernel "unlimited" sentinel values (~8 EiB)
+            if 0 < limit_bytes < (1 << 50):
+                return limit_bytes / (1024 * 1024)
+        return None
+
+    def _has_enough_memory_for_ct2(self) -> bool:
+        """Prevent loading 237 MB INT8 T5 weights inside 512 MB containers where it causes OOM restarts."""
+        if os.getenv("FORCE_CT2_IN_PROCESS", "").lower() in ("true", "1", "yes"):
+            return True
+        limit_mb = self._get_container_memory_limit_mb()
+        if limit_mb is not None and limit_mb < 900.0:
+            print(
+                f"[Generator] Skipping in-process INT8 CTranslate2 load on {limit_mb:.0f} MB container "
+                "(requires >= 900 MB to avoid OOM; using lightweight rule/extractive pipeline)."
+            )
+            return False
+        return True
+
     def _load_model(self):
         """Load local PyTorch T5, lightweight INT8 CTranslate2 T5, or remote endpoint."""
         if self.enable_local_model:
@@ -115,7 +147,7 @@ class GroundedRAGGenerator:
             print("[Generator] Local PyTorch model loading disabled (ENABLE_LOCAL_MODEL=false)")
 
         has_local_ct2 = (self.ct2_model_dir / "model.bin").exists()
-        if self.enable_ct2_model and (has_local_ct2 or self.hf_model_repo):
+        if self.enable_ct2_model and (has_local_ct2 or self.hf_model_repo) and self._has_enough_memory_for_ct2():
             self._ct2_loading = True
             threading.Thread(target=self._load_ct2_worker, daemon=True).start()
             print(
@@ -123,6 +155,8 @@ class GroundedRAGGenerator:
                 f"({'local' if has_local_ct2 else self.hf_model_repo})"
             )
             return
+        if self.enable_ct2_model:
+            self.enable_ct2_model = False
 
         self._ct2_ready_event.set()
         if self.remote_model_url:
@@ -158,6 +192,16 @@ class GroundedRAGGenerator:
                     for chunk in resp.iter_bytes(chunk_size=1024 * 256):
                         fh.write(chunk)
             os.replace(part, dest)
+            # Hint Linux kernel to drop download write-cache pages so container RAM doesn't spike.
+            if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED"):
+                try:
+                    fd = os.open(str(dest), os.O_RDONLY)
+                    try:
+                        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                    finally:
+                        os.close(fd)
+                except OSError:
+                    pass
             print(f"[Generator] Downloaded {rel} ({dest.stat().st_size / (1024 * 1024):.1f} MB)")
 
         ct2_dir = cache_dir / "ct2-int8"
@@ -183,7 +227,9 @@ class GroundedRAGGenerator:
                         break
 
             if (ct2_path is None or tok_path is None) and self.hf_model_repo:
-                cache_dir = Path(os.getenv("CT2_CACHE_DIR", str(Path(tempfile.gettempdir()) / "kryon_ct2_model")))
+                # Avoid /tmp because Linux containers often mount /tmp on RAM-backed tmpfs.
+                default_cache = Path.cwd() / ".cache" / "kryon_ct2_model"
+                cache_dir = Path(os.getenv("CT2_CACHE_DIR", str(default_cache)))
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 ct2_path, tok_path = self._download_ct2_files_from_hf(cache_dir)
 
@@ -198,11 +244,12 @@ class GroundedRAGGenerator:
                 str(ct2_path),
                 device="cpu",
                 compute_type="int8",
-                intra_threads=2,
+                intra_threads=1,
                 inter_threads=1,
             )
             self._ct2_tokenizer = tok
             self._ct2_translator = translator
+            gc.collect()
             print(f"[Generator] INT8 CTranslate2 kryon-academic-t5 ready from {ct2_path}")
         except Exception as e:
             print(f"[Generator] INT8 CTranslate2 load failed: {e}")
