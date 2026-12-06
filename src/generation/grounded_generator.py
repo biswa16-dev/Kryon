@@ -1,3 +1,4 @@
+import ctypes
 import gc
 import os
 import re
@@ -82,7 +83,32 @@ class GroundedRAGGenerator:
         self._ct2_tokenizer = None
         self._ct2_loading = False
         self._ct2_ready_event = threading.Event()
+        self._ct2_infer_lock = threading.Lock()
         self._load_model()
+
+    @staticmethod
+    def _trim_memory() -> None:
+        """Collect Python garbage and return freed heap pages to the OS on glibc Linux."""
+        gc.collect()
+        if os.name == "posix":
+            try:
+                libc = ctypes.CDLL("libc.so.6")
+                libc.malloc_trim(0)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _evict_file_cache(path: Path) -> None:
+        """Tell the Linux kernel page cache it can drop pages for a downloaded weight file."""
+        if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED") and path.exists():
+            try:
+                fd = os.open(str(path), os.O_RDONLY)
+                try:
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
 
     @staticmethod
     def _get_container_memory_limit_mb() -> Optional[float]:
@@ -189,19 +215,11 @@ class GroundedRAGGenerator:
             with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=60.0) as resp:
                 resp.raise_for_status()
                 with open(part, "wb") as fh:
-                    for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 128):
                         fh.write(chunk)
             os.replace(part, dest)
-            # Hint Linux kernel to drop download write-cache pages so container RAM doesn't spike.
-            if hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED"):
-                try:
-                    fd = os.open(str(dest), os.O_RDONLY)
-                    try:
-                        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-                    finally:
-                        os.close(fd)
-                except OSError:
-                    pass
+            self._evict_file_cache(dest)
+            self._trim_memory()
             print(f"[Generator] Downloaded {rel} ({dest.stat().st_size / (1024 * 1024):.1f} MB)")
 
         ct2_dir = cache_dir / "ct2-int8"
@@ -239,7 +257,7 @@ class GroundedRAGGenerator:
 
             tok = Tokenizer.from_file(str(tok_path))
             tok.no_padding()
-            tok.enable_truncation(max_length=340)
+            tok.enable_truncation(max_length=280)
             translator = ctranslate2.Translator(
                 str(ct2_path),
                 device="cpu",
@@ -249,7 +267,8 @@ class GroundedRAGGenerator:
             )
             self._ct2_tokenizer = tok
             self._ct2_translator = translator
-            gc.collect()
+            self._evict_file_cache(ct2_path / "model.bin")
+            self._trim_memory()
             print(f"[Generator] INT8 CTranslate2 kryon-academic-t5 ready from {ct2_path}")
         except Exception as e:
             print(f"[Generator] INT8 CTranslate2 load failed: {e}")
@@ -389,13 +408,14 @@ class GroundedRAGGenerator:
                 beam_size = max(1, min(4, int(os.getenv("CT2_BEAM_SIZE", "1"))))
             except ValueError:
                 beam_size = 1
-            out = self._ct2_translator.translate_batch(
-                [tokens],
-                beam_size=beam_size,
-                max_decoding_length=min(self.max_new_tokens, 130),
-                no_repeat_ngram_size=3,
-                length_penalty=1.0 if beam_size == 1 else 1.2,
-            )
+            with self._ct2_infer_lock:
+                out = self._ct2_translator.translate_batch(
+                    [tokens],
+                    beam_size=beam_size,
+                    max_decoding_length=min(self.max_new_tokens, 110),
+                    no_repeat_ngram_size=3,
+                    length_penalty=1.0 if beam_size == 1 else 1.2,
+                )
             hyp_tokens = out[0].hypotheses[0]
             hyp_ids = [
                 tid
@@ -403,7 +423,9 @@ class GroundedRAGGenerator:
                 for tid in (self._ct2_tokenizer.token_to_id(t),)
                 if tid is not None
             ]
-            return self._ct2_tokenizer.decode(hyp_ids, skip_special_tokens=True).strip()
+            decoded = self._ct2_tokenizer.decode(hyp_ids, skip_special_tokens=True).strip()
+            self._trim_memory()
+            return decoded
         except Exception as e:
             print(f"[Generator] INT8 CTranslate2 generation failed: {e}")
             return ""

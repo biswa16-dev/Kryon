@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install --upgrade pip && pip install -r requirements-render.txt
-    startCommand: uvicorn src.api.server:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn src.api.server:app --host 0.0.0.0 --port $PORT --limit-concurrency 8
     healthCheckPath: /api/v1/health
     envVars:
       - key: PYTHON_VERSION
@@ -14,15 +14,17 @@ services:
       - key: ENABLE_LOCAL_MODEL
         value: "false"
       - key: ENABLE_CT2_MODEL
-        value: "false"
+        value: "true"
+      - key: FORCE_CT2_IN_PROCESS
+        value: "true"
+      - key: CT2_CACHE_DIR
+        value: .cache/kryon_ct2_model
       - key: MALLOC_ARENA_MAX
         value: "2"
-      - key: REMOTE_MODEL_URL
-        value: https://biswa-16-kryon-academic-t5.hf.space
-      - key: REMOTE_MODEL_TIMEOUT
-        value: "35.0"
-      - key: REMOTE_NUM_BEAMS
-        value: "2"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
       - key: HF_MODEL_REPO
         value: biswa-16/kryon-academic-t5
       - key: DATA_DIR

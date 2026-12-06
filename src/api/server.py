@@ -173,6 +173,37 @@ app.add_middleware(
 rag_system = RAGSystem()
 
 
+def _get_memory_stats() -> Dict[str, Optional[float]]:
+    """Read Linux RSS and container cgroup memory usage/limit in MiB when available."""
+    rss_mb: Optional[float] = None
+    try:
+        for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+            if line.startswith("VmRSS:"):
+                rss_kb = int(line.split()[1])
+                rss_mb = round(rss_kb / 1024.0, 1)
+                break
+    except OSError:
+        pass
+
+    cgroup_used_mb: Optional[float] = None
+    for used_path in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
+        try:
+            raw = Path(used_path).read_text(encoding="utf-8").strip()
+            val = int(raw)
+            if 0 < val < (1 << 50):
+                cgroup_used_mb = round(val / (1024 * 1024), 1)
+                break
+        except (OSError, ValueError):
+            continue
+
+    limit_mb = GroundedRAGGenerator._get_container_memory_limit_mb()
+    return {
+        "rss_mb": rss_mb,
+        "cgroup_used_mb": cgroup_used_mb,
+        "cgroup_limit_mb": round(limit_mb, 1) if limit_mb is not None else None,
+    }
+
+
 @app.get("/api/v1/health")
 def health_check():
     rag_system.generator.warmup_remote()
@@ -193,6 +224,7 @@ def health_check():
         "vector_index_size": rag_system.vector_store.index.ntotal,
         "bm25_corpus_size": rag_system.bm25.corpus_size,
         "model_backend": model_backend,
+        "memory": _get_memory_stats(),
     }
 
 
