@@ -342,11 +342,16 @@ class GroundedRAGGenerator:
             if self.remote_model_token:
                 headers["Authorization"] = f"Bearer {self.remote_model_token}"
 
+            try:
+                remote_beams = max(1, min(4, int(os.getenv("REMOTE_NUM_BEAMS", "2"))))
+            except ValueError:
+                remote_beams = 2
+
             payload = {
                 "query": query,
-                "context": context,
+                "context": self._to_t5_ascii(context),
                 "max_new_tokens": min(self.max_new_tokens, 260),
-                "num_beams": 4,
+                "num_beams": remote_beams,
             }
             resp = httpx.post(
                 f"{self.remote_model_url}/generate",

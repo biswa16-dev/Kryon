@@ -17,6 +17,12 @@ services:
         value: "false"
       - key: MALLOC_ARENA_MAX
         value: "2"
+      - key: REMOTE_MODEL_URL
+        value: https://biswa-16-kryon-academic-t5.hf.space
+      - key: REMOTE_MODEL_TIMEOUT
+        value: "35.0"
+      - key: REMOTE_NUM_BEAMS
+        value: "2"
       - key: HF_MODEL_REPO
         value: biswa-16/kryon-academic-t5
       - key: DATA_DIR
