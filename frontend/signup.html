@@ -655,19 +655,20 @@
        REAL GOOGLE OAUTH 2.0 ENGINE
        ============================================================ */
     function handleGoogleOAuth(mode = currentMode, btn = null) {
-      if (window.__kryonOAuthPending) return;
-      window.__kryonOAuthPending = true;
-
       const feedbackId = mode === "signup" ? "signup-feedback" : "login-feedback";
       setFeedback(feedbackId, "");
 
-      if (btn) {
-        btn.disabled = true;
-        btn.classList.add("opacity-70", "cursor-wait");
-        const label = btn.querySelector("span");
-        if (label) label.innerText = "Connecting to Google...";
+      if (typeof window.kryonStartGoogleAuth === "function") {
+        window.kryonStartGoogleAuth({
+          mode,
+          btn,
+          onError: (msg) => setFeedback(feedbackId, msg)
+        });
+        return;
       }
 
+      if (window.__kryonOAuthPending) return;
+      window.__kryonOAuthPending = true;
       const origin = encodeURIComponent(window.location.origin);
       window.location.href = kryonApiUrl(`/api/v1/auth/google/login?mode=${encodeURIComponent(mode)}&origin=${origin}`);
     }
