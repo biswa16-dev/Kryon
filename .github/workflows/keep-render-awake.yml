@@ -11,4 +11,4 @@ jobs:
     steps:
       - name: Ping Kryon Render health endpoint
         run: |
-          curl -fsS --max-time 75 --retry 2 --retry-delay 5 https://kryon-rag-api.onrender.com/api/v1/health || true
+          curl -fsS --max-time 75 --retry 2 --retry-delay 5 "https://kryon-rag-api.onrender.com/api/v1/health?keepalive=1" || true

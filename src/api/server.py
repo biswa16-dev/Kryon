@@ -205,8 +205,9 @@ def _get_memory_stats() -> Dict[str, Optional[float]]:
 
 
 @app.get("/api/v1/health")
-def health_check():
-    rag_system.generator.warmup_remote()
+def health_check(keepalive: int = 0):
+    if not keepalive:
+        rag_system.generator.warmup_remote()
     if rag_system.generator._model is not None:
         model_backend = "local-t5"
     elif rag_system.generator._ct2_translator is not None:
@@ -214,7 +215,7 @@ def health_check():
     elif rag_system.generator._ct2_loading:
         model_backend = "ct2-int8-loading"
     elif rag_system.generator.remote_model_url:
-        model_backend = "hf-space-t5"
+        model_backend = "remote-int8-t5"
     else:
         model_backend = "extractive"
     return {

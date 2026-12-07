@@ -344,7 +344,7 @@ class GroundedRAGGenerator:
         def _ping() -> None:
             try:
                 import httpx
-                httpx.get(f"{self.remote_model_url}/health", timeout=4.0, follow_redirects=True)
+                httpx.get(f"{self.remote_model_url}/health?load=1", timeout=25.0, follow_redirects=True)
             except Exception:
                 pass
 
@@ -445,7 +445,7 @@ class GroundedRAGGenerator:
         if self.remote_model_url:
             remote_out = self._generate_remote(query, context)
             if remote_out:
-                return remote_out, "kryon-academic-t5 (Hugging Face Space)"
+                return remote_out, "kryon-academic-t5 (Hugging Face INT8)"
 
         return "", ""
 
