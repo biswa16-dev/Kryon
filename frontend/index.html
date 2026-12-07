@@ -1131,8 +1131,8 @@
     .composer-controls {
       display: flex;
       align-items: center;
-      flex-wrap: nowrap;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
       border-top: 1px solid var(--border-subtle);
       padding-top: 12px;
       overflow: visible;
@@ -1141,8 +1141,8 @@
     .composer-chips {
       display: flex;
       align-items: center;
-      gap: 10px;
-      flex-wrap: nowrap;
+      gap: 7px;
+      flex-wrap: wrap;
       flex: 1;
       min-width: 0;
     }
@@ -1153,14 +1153,13 @@
       gap: 5px;
       background: var(--surface-subtle);
       border: 1px solid var(--border-subtle);
-      padding: 8px 12px;
+      padding: 7px 11px;
       border-radius: 999px;
-      font-size: 13px;
+      font-size: 12.5px;
       color: #222;
       cursor: pointer;
       white-space: nowrap;
-      flex-shrink: 1;
-      min-width: 0;
+      flex-shrink: 0;
       transition: all 0.2s ease;
     }
 
@@ -1262,16 +1261,15 @@
       color: var(--ink);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
-      padding: 8px 12px;
-      font-size: 13px;
+      padding: 7px 11px;
+      font-size: 12.5px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
       gap: 5px;
       cursor: pointer;
       white-space: nowrap;
-      flex-shrink: 1;
-      min-width: 0;
+      flex-shrink: 0;
       transition: all 0.2s ease;
     }
 
@@ -1752,7 +1750,8 @@
     }
 
     .chat-main-col.has-conversation .composer-card {
-      width: min(92%, 820px);
+      width: min(94%, 860px);
+      padding: 16px 20px;
       box-shadow: 0 12px 32px -6px rgba(15, 23, 42, 0.12);
     }
 
