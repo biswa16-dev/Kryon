@@ -14,11 +14,7 @@ services:
       - key: ENABLE_LOCAL_MODEL
         value: "false"
       - key: ENABLE_CT2_MODEL
-        value: "true"
-      - key: FORCE_CT2_IN_PROCESS
-        value: "true"
-      - key: CT2_CACHE_DIR
-        value: .cache/kryon_ct2_model
+        value: "false"
       - key: MALLOC_ARENA_MAX
         value: "2"
       - key: OMP_NUM_THREADS
