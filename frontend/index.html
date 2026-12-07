@@ -1716,13 +1716,60 @@
       border-color: #2f6bff !important;
     }
 
+    .composer-dock-wrap {
+      width: min(92%, 860px);
+      margin: 0 auto;
+    }
+
+    @keyframes menuFadeUp {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Live Conversation Mode: hide hero greeting and pin composer to bottom like ChatGPT/Gemini */
+    .chat-main-col.has-conversation {
+      padding: 0 24px 0;
+    }
+
+    .chat-main-col.has-conversation .dashboard-hero {
+      display: none;
+    }
+
+    .chat-main-col.has-conversation .composer-dock-wrap {
+      position: sticky;
+      bottom: 0;
+      z-index: 40;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      padding: 18px 0 20px;
+      margin-top: auto;
+      background: linear-gradient(to bottom, rgba(247, 247, 245, 0) 0%, #f7f7f5 28%);
+    }
+
+    .chat-main-col.has-conversation .composer-card {
+      width: min(92%, 820px);
+      box-shadow: 0 12px 32px -6px rgba(15, 23, 42, 0.12);
+    }
+
+    .chat-main-col.has-conversation .chip-dropdown-menu {
+      top: auto;
+      bottom: calc(100% + 8px);
+      animation: menuFadeUp 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
     /* Live Chat Stream Container */
     .chat-stream {
       width: min(92%, 760px);
-      margin: 20px auto 60px auto;
+      margin: 24px auto 20px auto;
       display: flex;
       flex-direction: column;
+      flex: 1 0 auto;
       gap: 20px;
+    }
+
+    .chat-stream:empty {
+      display: none;
     }
 
     .query-bubble {
@@ -2075,6 +2122,10 @@
       .logo-item svg { width: 22px; height: 22px; }
       .left-rail { display: none; }
       .top-bar { padding: 12px 16px; }
+      .composer-controls,
+      .composer-chips { flex-wrap: wrap; }
+      .chat-main-col.has-conversation { padding: 0 12px 0; }
+      .chat-main-col.has-conversation .composer-dock-wrap { padding: 12px 0 14px; }
     }
 
     /* ============================================================
@@ -3015,7 +3066,7 @@
         </aside>
 
         <!-- MAIN CHAT COLUMN -->
-        <div class="chat-main-col">
+        <div class="chat-main-col" id="chat-main-col">
           <div class="dashboard-hero">
             <!-- LIVING GLASS IRIS ORB CANVAS -->
             <div class="orb-container">
@@ -3027,7 +3078,15 @@
             <p class="hero-sub">
               Ask about attendance rules, exam malpractice, grading policies, and course prerequisites grounded in official university regulations.
             </p>
+          </div>
 
+          <!-- Chat History Stream -->
+          <div class="chat-stream" id="chat-stream">
+            <!-- Dynamic query & response cards appear here -->
+          </div>
+
+          <!-- Composer Dock (middle when empty, sticky bottom once conversation starts) -->
+          <div class="composer-dock-wrap" id="composer-dock-wrap">
             <!-- Composer Card (114u light glass) -->
             <div class="composer-card">
               <div class="composer-input-row">
@@ -3136,11 +3195,6 @@
                 </div>
               </div>
             </div>
-          </div>
-
-          <!-- Chat History Stream -->
-          <div class="chat-stream" id="chat-stream">
-            <!-- Dynamic query & response cards appear here -->
           </div>
         </div>
       </div>
@@ -4133,6 +4187,8 @@
       currentChatTurns = [];
       const stream = document.getElementById("chat-stream");
       if (stream) stream.innerHTML = "";
+      const chatCol = document.getElementById("chat-main-col");
+      if (chatCol) chatCol.classList.remove("has-conversation");
       syncUserInterface();
       renderChatHistory();
       closeUserDropdown();
@@ -4410,9 +4466,11 @@
 
     function startNewChat() {
       currentChatTurns = [];
-      // 1. Erase ongoing chat stream messages
+      // 1. Erase ongoing chat stream messages and re-center composer in middle
       const stream = document.getElementById("chat-stream");
       if (stream) stream.innerHTML = "";
+      const chatCol = document.getElementById("chat-main-col");
+      if (chatCol) chatCol.classList.remove("has-conversation");
 
       // 2. Clear active highlight from history sidebar
       document.querySelectorAll(".history-item").forEach(el => el.classList.remove("active"));
@@ -4504,6 +4562,8 @@
       addQueryToHistory(queryText, queryId);
 
       const stream = document.getElementById("chat-stream");
+      const chatCol = document.getElementById("chat-main-col");
+      if (chatCol) chatCol.classList.add("has-conversation");
 
       // Append user bubble
       const userBubble = document.createElement("div");
@@ -4523,7 +4583,8 @@
         </div>
       `;
       stream.appendChild(loadingCard);
-      loadingCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (chatCol) chatCol.scrollTo({ top: chatCol.scrollHeight, behavior: "smooth" });
+      else loadingCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
       inputEl.value = "";
 
@@ -4556,6 +4617,9 @@
 
         // Render response card
         renderAnswerCard(loadingCard, data);
+        if (chatCol) {
+          setTimeout(() => chatCol.scrollTo({ top: chatCol.scrollHeight, behavior: "smooth" }), 50);
+        }
       } catch (err) {
         loadingCard.innerHTML = `
           <div style="color: #dc2626; font-size: 13.5px;">
