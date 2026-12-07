@@ -1131,8 +1131,9 @@
     .composer-controls {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 10px;
       border-top: 1px solid var(--border-subtle);
       padding-top: 12px;
       overflow: visible;
@@ -1141,9 +1142,9 @@
     .composer-chips {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       flex-wrap: wrap;
-      flex: 1;
+      flex: 1 1 auto;
       min-width: 0;
     }
 
@@ -1153,9 +1154,9 @@
       gap: 5px;
       background: var(--surface-subtle);
       border: 1px solid var(--border-subtle);
-      padding: 7px 11px;
+      padding: 8px 13px;
       border-radius: 999px;
-      font-size: 12.5px;
+      font-size: 13px;
       color: #222;
       cursor: pointer;
       white-space: nowrap;
@@ -1261,12 +1262,12 @@
       color: var(--ink);
       border: 1px solid var(--border-subtle);
       border-radius: 999px;
-      padding: 7px 11px;
-      font-size: 12.5px;
+      padding: 8px 13px;
+      font-size: 13px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
@@ -1305,6 +1306,8 @@
 
     .composer-card .btn-send {
       margin-left: auto;
+      padding: 8px 22px;
+      font-weight: 600;
     }
 
     .btn-send svg {
@@ -1750,8 +1753,8 @@
     }
 
     .chat-main-col.has-conversation .composer-card {
-      width: min(94%, 860px);
-      padding: 16px 20px;
+      width: min(92%, 860px);
+      padding: 16px 22px;
       box-shadow: 0 12px 32px -6px rgba(15, 23, 42, 0.12);
     }
 
