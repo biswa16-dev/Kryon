@@ -4130,6 +4130,7 @@
 
     function handleSignOut() {
       localStorage.removeItem("kryon_user");
+      currentChatTurns = [];
       const stream = document.getElementById("chat-stream");
       if (stream) stream.innerHTML = "";
       syncUserInterface();
@@ -4408,6 +4409,7 @@
     }
 
     function startNewChat() {
+      currentChatTurns = [];
       // 1. Erase ongoing chat stream messages
       const stream = document.getElementById("chat-stream");
       if (stream) stream.innerHTML = "";
@@ -4478,6 +4480,8 @@
       return (str || "").replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    let currentChatTurns = [];
+
     function submitQuickQuery(q) {
       if (!isUserLoggedIn()) {
         showAuthGateModal("Please sign up or log in first to use the AI Regulations Assistant.");
@@ -4524,6 +4528,7 @@
       inputEl.value = "";
 
       try {
+        const recentHistory = currentChatTurns.slice(-8);
         const response = await fetch("/api/v1/query", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -4532,12 +4537,22 @@
             search_mode: currentSearchMode,
             top_k: currentTopK,
             use_reranker: isRerankerActive,
-            confidence_threshold: confidenceThreshold
+            confidence_threshold: confidenceThreshold,
+            history: recentHistory
           })
         });
 
         if (!response.ok) throw new Error("API request failed");
         const data = await response.json();
+
+        // Preserve conversational context for follow-up questions in this chat
+        currentChatTurns.push({ role: "user", content: queryText });
+        if (data && data.answer) {
+          currentChatTurns.push({ role: "assistant", content: String(data.answer).slice(0, 400) });
+        }
+        if (currentChatTurns.length > 16) {
+          currentChatTurns = currentChatTurns.slice(-16);
+        }
 
         // Render response card
         renderAnswerCard(loadingCard, data);

@@ -474,8 +474,12 @@ class GroundedRAGGenerator:
             return []
 
         primary = scored_chunks[0].chunk
-        # Include adjacent chunks when primary is short/metadata-only so real facts are always found
-        candidate_chunks = [sc.chunk for sc in scored_chunks[:3]] if len(primary.text.splitlines()) < 8 else [primary]
+        # Include adjacent chunks only from the primary matching document so unrelated files cannot bleed in
+        candidate_chunks = (
+            [sc.chunk for sc in scored_chunks[:3] if sc.chunk.filename == primary.filename]
+            if len(primary.text.splitlines()) < 8
+            else [primary]
+        ) or [primary]
 
         facts: List[str] = []
         seen = set()
@@ -694,6 +698,8 @@ class GroundedRAGGenerator:
             "tell", "me", "please", "bro", "hey", "this", "that", "for",
             "explain", "give", "show", "need", "want", "know", "bring",
             "carry", "take", "get", "have", "happen", "happens", "could", "would",
+            "only", "just", "got", "scored", "currently", "around", "almost",
+            "actually", "really", "still", "already", "regarding", "follow-up",
         }
         filtered_query = [w for w in query_words if w not in stop_words]
 
@@ -943,11 +949,50 @@ class GroundedRAGGenerator:
 
         return "\n".join(sections_out), eligible[0]["chunk"]
 
+    @staticmethod
+    def _is_faithful_to_context(generated: str, context: str, query: str) -> bool:
+        """Reject neural T5 generations that hallucinate out-of-context entities, years, or unsupported claims."""
+        text = (generated or "").strip()
+        if len(text) < 20:
+            return False
+
+        allowed_source = f"{context} {query}".lower()
+        allowed_words = set(re.findall(r"\b[a-z0-9]{3,}\b", allowed_source))
+
+        # 1. Catch hallucinated 4-digit years (e.g. 1990 / 1990s) absent from retrieved chunks
+        for yr in re.findall(r"\b(?:19|20)\d{2}s?\b", text.lower()):
+            if yr.rstrip("s") not in allowed_source:
+                return False
+
+        # 2. Catch non-sentence-initial capitalized proper nouns (cities, people, universities) not in context
+        common_acronyms = {"LPU", "ESE", "CIA", "MTE", "ETE", "CGPA", "SGPA", "GPA", "UMS", "DL", "OD"}
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        for sent in sentences:
+            tokens = re.findall(r"\b[A-Za-z][A-Za-z0-9\-]*\b", sent)
+            for idx, tok in enumerate(tokens):
+                if idx == 0 or tok.upper() in common_acronyms:
+                    continue
+                if tok[0].isupper() and tok.lower() not in allowed_words and tok.lower() not in allowed_source:
+                    return False
+
+        # 3. Require majority of >=5-letter content words in generated answer to be grounded in context/query
+        content_words = [w for w in re.findall(r"\b[a-z]{5,}\b", text.lower())]
+        if content_words:
+            grounded = sum(
+                1 for w in content_words
+                if w in allowed_source or token_matches_context(w, allowed_source, text_words=allowed_words)
+            )
+            if (grounded / len(content_words)) < 0.50:
+                return False
+
+        return True
+
     def generate(
         self,
         query: str,
         scored_chunks: List[ScoredChunk],
         corpus_chunks: Optional[List[Any]] = None,
+        display_query: Optional[str] = None,
     ) -> GenerationResult:
         """Main generation pipeline: typo normalization, placement lookup, model/advisor synthesis, and citations."""
         t0 = time.time()
@@ -959,6 +1004,8 @@ class GroundedRAGGenerator:
             ch = item.chunk if hasattr(item, "chunk") else item
             corpus_vocab.update(re.findall(r"\b[a-z]{4,}\b", f"{ch.section_heading} {ch.text}".lower()))
         norm_query = normalize_query(query, vocab=corpus_vocab)
+
+        out_query = display_query if display_query is not None else query
 
         # 0. Check structured placement company CGPA eligibility across full indexed placement sheet
         placement_match = self._answer_placement_query(norm_query, scored_chunks, corpus_chunks=corpus_chunks)
@@ -979,7 +1026,7 @@ class GroundedRAGGenerator:
             confidence = max(self.compute_confidence(norm_query, effective_chunks), 0.88)
             exec_time = (time.time() - t0) * 1000
             return GenerationResult(
-                query=query,
+                query=out_query,
                 answer=re.sub(r"§\s*", "", placement_answer),
                 citations=self._build_citations(effective_chunks),
                 confidence_score=round(confidence, 3),
@@ -996,7 +1043,7 @@ class GroundedRAGGenerator:
             exec_time = (time.time() - t0) * 1000
             refusal_msg = (
                 f"I'm sorry, but I couldn't find sufficient information in the official university "
-                f"academic regulations to answer your question about: *\"{query}\"*.\n\n"
+                f"academic regulations to answer your question about: *\"{out_query}\"*.\n\n"
                 f"My knowledge is limited to academic regulations, examination policies, grading systems, "
                 f"attendance rules, and course syllabi. If your question is about something else "
                 f"(like hostel rules, campus facilities, or events), please check with the relevant "
@@ -1004,7 +1051,7 @@ class GroundedRAGGenerator:
                 f"**Confidence**: {confidence:.1%}"
             )
             return GenerationResult(
-                query=query,
+                query=out_query,
                 answer=refusal_msg,
                 citations=[],
                 confidence_score=confidence,
@@ -1028,7 +1075,7 @@ class GroundedRAGGenerator:
             model_label = "kryon-academic-t5 (Policy Grounded)" if self._model else "Policy Rule Evaluator"
         else:
             model_out, active_model_label = self._generate_with_source(norm_query, context)
-            if len(model_out.strip()) < 20:
+            if not self._is_faithful_to_context(model_out, context, norm_query):
                 answer = self._extractive_fallback(norm_query, scored_chunks)
                 model_label = "Extractive Advisor"
             else:
@@ -1045,7 +1092,7 @@ class GroundedRAGGenerator:
         exec_time = (time.time() - t0) * 1000
 
         return GenerationResult(
-            query=query,
+            query=out_query,
             answer=answer,
             citations=citations,
             confidence_score=confidence,

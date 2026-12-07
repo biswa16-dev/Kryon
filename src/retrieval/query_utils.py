@@ -205,3 +205,95 @@ def token_matches_context(token: str, combined_text: str, text_words: Optional[S
         if difflib.get_close_matches(token, [w for w in words_set if len(w) >= 5], n=1, cutoff=0.80):
             return True
     return False
+
+
+_STANDALONE_TOPICS: Set[str] = {
+    "attendance", "attend", "condonation", "absent", "shortage", "shortfall",
+    "cgpa", "sgpa", "gpa", "distinction", "probation", "credit", "credits",
+    "syllabus", "curriculum", "prerequisite", "prerequisites", "ese", "cia",
+    "reappear", "backlog", "malpractice", "cheating", "smartwatch", "mobile",
+    "phone", "grading", "grade", "placement", "company", "companies", "ctc",
+    "lpa", "laboratory", "lab", "scholarship", "internship", "degree",
+    "hostel", "cafeteria", "canteen", "library", "hall", "ticket", "exam", "exams",
+}
+
+_FOLLOWUP_CUES: tuple[str, ...] = (
+    "what if", "how about", "what about", "and what", "and if", "what then",
+    "i have", "i got", "i scored", "my attendance is", "only", "still",
+    "for that", "for this", "about it", "about that", "can i", "will i", "am i",
+    "is it", "does it", "are they", "same", "else",
+)
+
+
+def resolve_follow_up_query(query: str, history: Optional[List[Dict[str, str]]] = None) -> str:
+    """Resolve short or elliptical follow-up queries (e.g. 'i have only 50') using prior chat turns."""
+    raw = (query or "").strip()
+    if not raw or not history:
+        return raw
+
+    q_norm = normalize_query(raw).lower()
+    q_words = re.findall(r"\b[a-z0-9\-]+\b", q_norm)
+    has_standalone_topic = any(w in _STANDALONE_TOPICS for w in q_words)
+    has_anaphora = any(w in {"it", "that", "this", "they", "them", "those", "same"} for w in q_words)
+    has_bare_number = bool(re.search(r"\b\d+(?:\.\d+)?\b", q_norm)) and not any(
+        w in {"attendance", "cgpa", "sgpa", "gpa", "marks", "percent", "percentage", "credits"}
+        for w in q_words
+    )
+    has_followup_cue = any(cue in q_norm for cue in _FOLLOWUP_CUES)
+
+    if has_standalone_topic and not has_anaphora and not has_bare_number:
+        return raw
+
+    is_followup = has_bare_number or has_anaphora or has_followup_cue or len(q_words) <= 6
+    if not is_followup:
+        return raw
+
+    # Find recent user queries (and non-refusal assistant context) from most recent turn backward
+    recent_users: List[str] = []
+    recent_assistants: List[str] = []
+    for turn in reversed(history):
+        role = str(turn.get("role", "")).strip().lower() if isinstance(turn, dict) else str(getattr(turn, "role", "")).strip().lower()
+        content = str(turn.get("content", "")).strip() if isinstance(turn, dict) else str(getattr(turn, "content", "")).strip()
+        if not content:
+            continue
+        if role == "user":
+            recent_users.append(content)
+        elif role == "assistant" and "couldn't find sufficient information" not in content.lower():
+            recent_assistants.append(content)
+
+    if not recent_users and not recent_assistants:
+        return raw
+
+    anchor_user = recent_users[0] if recent_users else ""
+    topic_corpus = " ".join(recent_users[:3] + recent_assistants[:1]).lower()
+
+    # 1. Attendance follow-up (e.g., "i have only 50", "what if 68")
+    if any(k in topic_corpus for k in ("attend", "condon", "absent", "shortage", "shortfall", "75%", "65%")):
+        enriched = raw
+        num_m = re.search(r"\b(\d{1,3}(?:\.\d+)?)\b(?!\s*%)", raw)
+        if num_m and 0.0 <= float(num_m.group(1)) <= 100.0 and "%" not in raw:
+            enriched = re.sub(r"\b(\d{1,3}(?:\.\d+)?)\b", r"\1%", raw, count=1)
+        return f"{enriched} attendance requirement and condonation eligibility (follow-up to: {anchor_user[:120]})"
+
+    # 2. Placement / CGPA cutoff follow-up
+    if any(k in topic_corpus for k in ("compan", "placement", "ctc", "lpa", "cutoff")) and any(
+        k in topic_corpus for k in ("cgpa", "gpa", "12th", "eligible")
+    ):
+        return f"{raw} cgpa placement company eligibility cutoff (follow-up to: {anchor_user[:120]})"
+
+    # 3. CGPA / academic standing follow-up
+    if any(k in topic_corpus for k in ("cgpa", "sgpa", "gpa", "distinction", "probation", "first class", "second class")):
+        return f"{raw} cgpa classification standing (follow-up to: {anchor_user[:120]})"
+
+    # 4. End-semester marks (/60) follow-up
+    if any(k in topic_corpus for k in ("/60", "out of 60", "ese", "24/60", "passing marks")):
+        enriched = raw
+        num_m = re.search(r"\b(\d{1,2}(?:\.\d+)?)\b(?!\s*(?:/|out of|%))", raw)
+        if num_m and 0.0 <= float(num_m.group(1)) <= 60.0 and "/60" not in raw:
+            enriched = re.sub(r"\b(\d{1,2}(?:\.\d+)?)\b", r"\1/60", raw, count=1)
+        return f"{enriched} end-semester examination passing marks (follow-up to: {anchor_user[:120]})"
+
+    # 5. General conversational topic carryover
+    if anchor_user:
+        return f"{raw} (regarding: {anchor_user[:140]})"
+    return raw

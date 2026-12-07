@@ -28,6 +28,12 @@ from src.retrieval.hybrid import HybridRetriever, ScoredChunk
 from src.reranking.reranker import CrossEncoderReRanker
 from src.generation.grounded_generator import GroundedRAGGenerator, GenerationResult
 from src.evaluation.evaluator import RAGEvaluator, ExperimentMetrics
+from src.retrieval.query_utils import resolve_follow_up_query
+
+
+class ChatTurn(BaseModel):
+    role: str
+    content: str
 
 
 # Pydantic Schemas
@@ -38,6 +44,7 @@ class QueryRequest(BaseModel):
     use_reranker: bool = os.getenv("USE_RERANKER", "true").lower() in ("true", "1", "yes")
     confidence_threshold: float = float(os.getenv("CONFIDENCE_THRESHOLD", "0.50"))
     doc_filter: Optional[str] = None
+    history: List[ChatTurn] = Field(default_factory=list)
 
 
 class RAGSystem:
@@ -115,9 +122,11 @@ class RAGSystem:
         return False
 
     def query(self, req: QueryRequest) -> GenerationResult:
+        effective_query = resolve_follow_up_query(req.query, req.history)
+
         # 1. Retrieve candidates
         candidates = self.retriever.search(
-            query=req.query,
+            query=effective_query,
             top_k=max(req.top_k * 2, 8),
             search_mode=req.search_mode,
             doc_filter=req.doc_filter,
@@ -125,13 +134,18 @@ class RAGSystem:
 
         # 2. Re-rank
         if req.use_reranker:
-            final_chunks = self.reranker.rerank(req.query, candidates, top_k=req.top_k)
+            final_chunks = self.reranker.rerank(effective_query, candidates, top_k=req.top_k)
         else:
             final_chunks = candidates[:req.top_k]
 
         # 3. Generate grounded answer
         self.generator.confidence_threshold = req.confidence_threshold
-        result = self.generator.generate(req.query, final_chunks, corpus_chunks=self.chunks)
+        result = self.generator.generate(
+            effective_query,
+            final_chunks,
+            corpus_chunks=self.chunks,
+            display_query=req.query,
+        )
         return result
 
 
