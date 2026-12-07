@@ -15,6 +15,12 @@ services:
         value: "false"
       - key: ENABLE_CT2_MODEL
         value: "false"
+      - key: REMOTE_MODEL_URL
+        value: https://kryon-academic-t5.vercel.app
+      - key: REMOTE_MODEL_TIMEOUT
+        value: "35.0"
+      - key: REMOTE_NUM_BEAMS
+        value: "2"
       - key: MALLOC_ARENA_MAX
         value: "2"
       - key: OMP_NUM_THREADS
