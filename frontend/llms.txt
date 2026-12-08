@@ -1,0 +1,35 @@
+# Kryon Academic AI
+
+> Citation-backed, zero-hallucination Retrieval-Augmented Generation (RAG) platform grounded in official university academic regulations, examination policies, grading frameworks, and computer science syllabi — running end-to-end with self-hosted custom NLP weights at $0/month.
+
+## Overview
+- **Author:** Biswajit Nayak
+- **Live Web App:** https://kryon-rag.web.app/
+- **Backend API Base:** https://kryon-rag-api.onrender.com
+- **Source Code:** https://github.com/biswa16-dev/Kryon
+- **Model Weights (Hugging Face):** https://huggingface.co/biswa-16/kryon-academic-t5
+
+Kryon avoids external paid LLM APIs and refuses to hallucinate answers when supporting evidence is insufficient. Every answer attaches verified citations (`document`, `section`, `page`, and quote snippet) or triggers a `ConfidenceGate` refusal when confidence falls below threshold.
+
+## Pages & Documentation
+- [Home](https://kryon-rag.web.app/): Interactive academic regulations RAG assistant landing page and workspace (`/#assistant`)
+- [Home Alias](https://kryon-rag.web.app/home): Canonical alias for Kryon Academic AI homepage
+- [About](https://kryon-rag.web.app/about): Mission, zero-hallucination architecture, model metrics (`247.6M` base `google/flan-t5-base`, `1.77M` LoRA parameters), and multi-turn memory
+- [Services](https://kryon-rag.web.app/services): Hybrid FAISS + BM25 search, Attendance & Grading Evaluator, ConfidenceGate citations, multi-format document ingestion, and empirical benchmark suite
+- [Engineering Blog](https://kryon-rag.web.app/blog): Technical notes on $0/month decoupled INT8 inference, hallucination filtering, and 130-question RAG ablation findings
+
+## AI & RAG Pipeline Architecture
+- **Retrieval:** 384-dimensional dense vectors in **FAISS** combined with **BM25** lexical search via Reciprocal Rank Fusion (`HybridRetriever`) and a domain-aware `CrossEncoderReRanker`.
+- **Fine-Tuned Generator:** `google/flan-t5-base` fine-tuned in PyTorch using LoRA (`r=16`, `alpha=32` — `1,769,472` trainable parameters, `0.71%` of `247,577,856`), quantized to INT8 **CTranslate2** (`~237 MB`).
+- **Rule & Safety Guards:** Numerical scenario evaluator (`75%` attendance minimum, `65%–74.99%` condonation window, CGPA classification, `24/60` ESE passing marks), context faithfulness guard, and `ConfidenceGate`.
+- **Benchmark Performance:** Evaluated across 8 ablation experiments (`EXP-001` to `EXP-008`) over 130 labelled questions (`EXP-008`: `0.833` MRR, `92%` out-of-scope refusal accuracy).
+
+## Public Read/Query Endpoints
+- `GET https://kryon-rag-api.onrender.com/api/v1/health`: Service health, indexed document/chunk counts, active model backend, and memory telemetry
+- `POST https://kryon-rag-api.onrender.com/api/v1/query`: Execute hybrid/semantic/BM25 RAG query with optional conversation `history`
+- `GET https://kryon-rag-api.onrender.com/api/v1/documents`: List indexed academic regulation documents and sections
+- `GET https://kryon-rag-api.onrender.com/api/v1/experiments`: Retrieve 8-configuration empirical RAG benchmark metrics
+
+## Crawling & Usage Preferences
+- AI search and assistant agents (ChatGPT, Claude, Gemini, Perplexity) are explicitly welcome to index and cite public pages listed above.
+- Authentication endpoints (`/signup`, `/login`, `/api/v1/auth/*`) are excluded from indexing.

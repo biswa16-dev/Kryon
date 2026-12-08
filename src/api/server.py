@@ -800,6 +800,20 @@ if frontend_dir.exists():
             return FileResponse(signup_file, headers={"Cache-Control": "no-cache, must-revalidate"})
         raise HTTPException(status_code=404, detail="Auth page not found")
 
+    @app.get("/llms.txt")
+    def serve_llms_txt():
+        f = frontend_dir / "llms.txt"
+        if f.exists():
+            return FileResponse(f, media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-cache, must-revalidate"})
+        raise HTTPException(status_code=404, detail="llms.txt not found")
+
+    @app.get("/robots.txt")
+    def serve_robots_txt():
+        f = frontend_dir / "robots.txt"
+        if f.exists():
+            return FileResponse(f, media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-cache, must-revalidate"})
+        raise HTTPException(status_code=404, detail="robots.txt not found")
+
     @app.get("/config.js")
     def serve_frontend_config():
         cfg_file = frontend_dir / "config.js"

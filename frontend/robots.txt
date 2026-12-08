@@ -1,5 +1,51 @@
 User-agent: *
 Allow: /
+Allow: /home
+Allow: /about
+Allow: /services
+Allow: /blog
+Allow: /llms.txt
+Disallow: /signup
+Disallow: /login
+
+# Explicit permissions for major AI search & assistant crawlers
+User-agent: GPTBot
+Allow: /
+Allow: /llms.txt
+Disallow: /signup
+Disallow: /login
+
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /llms.txt
+Disallow: /signup
+Disallow: /login
+
+User-agent: ChatGPT-User
+Allow: /
+Allow: /llms.txt
+
+User-agent: Google-Extended
+Allow: /
+Allow: /llms.txt
+Disallow: /signup
+Disallow: /login
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /llms.txt
+Disallow: /signup
+Disallow: /login
+
+User-agent: anthropic-ai
+Allow: /
+Allow: /llms.txt
+Disallow: /signup
+Disallow: /login
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /llms.txt
 Disallow: /signup
 Disallow: /login
 
