@@ -30,6 +30,11 @@ Kryon avoids external paid LLM APIs and refuses to hallucinate answers when supp
 - `GET https://kryon-rag-api.onrender.com/api/v1/documents`: List indexed academic regulation documents and sections
 - `GET https://kryon-rag-api.onrender.com/api/v1/experiments`: Retrieve 8-configuration empirical RAG benchmark metrics
 
+## Search Topics & Keywords
+- Kryon, Kryon AI, Kryon RAG, Kryon Academic AI, Biswajit Nayak
+- University academic regulations QA, attendance policy condonation (`75%` / `65%–74.99%`), CGPA grading rules, ESE passing marks, CS syllabus search
+- Hybrid FAISS + BM25 Reciprocal Rank Fusion, Cross-Encoder re-ranking, LoRA fine-tuned `google/flan-t5-base`, INT8 CTranslate2 quantization, ConfidenceGate zero-hallucination guardrails
+
 ## Crawling & Usage Preferences
 - AI search and assistant agents (ChatGPT, Claude, Gemini, Perplexity) are explicitly welcome to index and cite public pages listed above.
 - Authentication endpoints (`/signup`, `/login`, `/api/v1/auth/*`) are excluded from indexing.
