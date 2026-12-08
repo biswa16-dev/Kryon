@@ -1,6 +1,7 @@
 {
   "hosting": {
     "public": "frontend",
+    "cleanUrls": true,
     "ignore": [
       "firebase.json",
       "**/.*",
@@ -8,6 +9,22 @@
       "App.tsx"
     ],
     "rewrites": [
+      {
+        "source": "/home",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/about",
+        "destination": "/about.html"
+      },
+      {
+        "source": "/services",
+        "destination": "/services.html"
+      },
+      {
+        "source": "/blog",
+        "destination": "/blog.html"
+      },
       {
         "source": "/signup",
         "destination": "/signup.html"

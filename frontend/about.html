@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>About Kryon — Citation-Backed Academic RAG AI</title>
+  <meta name="description" content="Learn about Kryon, a zero-hallucination Retrieval-Augmented Generation (RAG) academic assistant built by Biswajit Nayak with PyTorch, LoRA fine-tuned flan-t5-base, FAISS, and BM25." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://kryon-rag.web.app/about" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Kryon" />
+  <meta property="og:title" content="About Kryon — Citation-Backed Academic RAG AI" />
+  <meta property="og:description" content="How Kryon eliminates AI hallucinations in university policy and syllabus QA using hybrid FAISS + BM25 retrieval and fine-tuned T5." />
+  <meta property="og:url" content="https://kryon-rag.web.app/about" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "AboutPage",
+    "name": "About Kryon Academic RAG AI",
+    "url": "https://kryon-rag.web.app/about",
+    "description": "Architecture, mission, and engineering details behind Kryon — a citation-backed university regulations RAG assistant.",
+    "author": {
+      "@type": "Person",
+      "name": "Biswajit Nayak"
+    }
+  }
+  </script>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18'%3E%3Cpath fill='%23111111' d='M2 0h4v18H2zM7 9c3-1 5-4 6-9h3c-1 5-3 8-6 9 3 1 5 4 6 9h-3c-1-5-3-8-6-9z'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f7f7f5;
+      --surface: #ffffff;
+      --border: rgba(0, 0, 0, 0.08);
+      --ink: #111111;
+      --sub: #5f6368;
+      --blue: #2f6bff;
+      --violet: #5a4cf5;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .nav-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(247, 247, 245, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    nav {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 700;
+      font-size: 17px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .brand svg { width: 17px; height: 19px; fill: currentColor; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--sub);
+      font-size: 14px;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+    .nav-links a:hover, .nav-links a.active { color: var(--ink); font-weight: 600; }
+    .cta-btn {
+      background: linear-gradient(135deg, var(--blue), var(--violet));
+      color: #ffffff;
+      text-decoration: none;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    main {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 56px 24px 72px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      background: rgba(47, 107, 255, 0.1);
+      padding: 6px 12px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-family: 'Inter Tight', sans-serif;
+      font-size: clamp(32px, 4vw, 48px);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      margin-bottom: 16px;
+    }
+    .lead {
+      font-size: 18px;
+      color: var(--sub);
+      max-width: 740px;
+      margin-bottom: 40px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 22px;
+      margin-bottom: 42px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.03);
+    }
+    .card h2 {
+      font-size: 19px;
+      margin-bottom: 10px;
+      letter-spacing: -0.01em;
+    }
+    .card p { color: var(--sub); font-size: 14.5px; }
+    .metrics {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 30px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 20px;
+      margin-bottom: 42px;
+    }
+    .stat-val {
+      font-family: 'Inter Tight', sans-serif;
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .stat-lbl { font-size: 13px; color: var(--sub); margin-top: 4px; }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 24px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--sub);
+    }
+    footer a { color: var(--ink); text-decoration: none; margin: 0 10px; font-weight: 500; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="nav-wrap">
+    <nav>
+      <a href="/" class="brand">
+        <svg viewBox="0 0 16 18"><path d="M2 0h4v18H2zM7 9c3-1 5-4 6-9h3c-1 5-3 8-6 9 3 1 5 4 6 9h-3c-1-5-3-8-6-9z"/></svg>
+        <span>Kryon</span>
+      </a>
+      <div class="nav-links">
+        <a href="/">Home</a>
+        <a href="/about" class="active">About</a>
+        <a href="/services">Services</a>
+        <a href="/blog">Blog</a>
+      </div>
+      <a href="/#assistant" class="cta-btn">Open Assistant</a>
+    </nav>
+  </div>
+
+  <main>
+    <span class="badge">About Kryon</span>
+    <h1>Academic Regulations Verified by Citations, Never Guessed.</h1>
+    <p class="lead">
+      Kryon is a full-stack Retrieval-Augmented Generation (RAG) system built by Biswajit Nayak to give university students and faculty accurate, source-cited answers grounded strictly in official ordinances, examination rules, grading criteria, and syllabi.
+    </p>
+
+    <div class="metrics">
+      <div>
+        <div class="stat-val">247.6M</div>
+        <div class="stat-lbl">Base Flan-T5 Parameters</div>
+      </div>
+      <div>
+        <div class="stat-val">1.77M</div>
+        <div class="stat-lbl">LoRA Trainable Parameters (0.71%)</div>
+      </div>
+      <div>
+        <div class="stat-val">384-dim</div>
+        <div class="stat-lbl">FAISS + BM25 Hybrid Search</div>
+      </div>
+      <div>
+        <div class="stat-val">130</div>
+        <div class="stat-lbl">Benchmark Evaluation Queries</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Zero-Hallucination Design</h2>
+        <p>
+          When students ask about 75% attendance thresholds, condonation criteria, or exam malpractice penalties, guessing is unacceptable. Kryon enforces a ConfidenceGate refusal threshold alongside context faithfulness checks before displaying any generated reply.
+        </p>
+      </div>
+      <div class="card">
+        <h2>Self-Hosted Custom NLP Weights</h2>
+        <p>
+          Instead of calling paid external APIs, Kryon fine-tunes <strong>google/flan-t5-base</strong> with LoRA in PyTorch on academic QA pairs and deploys INT8 quantized CTranslate2 weights hosted publicly on Hugging Face Hub (<strong>biswa-16/kryon-academic-t5</strong>).
+        </p>
+      </div>
+      <div class="card">
+        <h2>Multi-Turn Conversation Memory</h2>
+        <p>
+          Follow-up questions inside the same chat automatically resolve against active conversation context (such as attendance percentages, CGPA tiers, or ESE marks) while attaching document, section, and page citations.
+        </p>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div>
+      <a href="/">Home</a>
+      <a href="/about">About</a>
+      <a href="/services">Services</a>
+      <a href="/blog">Blog</a>
+      <a href="https://github.com/biswa16-dev/Kryon" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+    <p style="margin-top: 10px;">&copy; 2026 Kryon Academic AI &middot; Built by Biswajit Nayak</p>
+  </footer>
+</body>
+</html>

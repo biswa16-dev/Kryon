@@ -759,11 +759,36 @@ if frontend_dir.exists():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
     @app.get("/")
+    @app.get("/home")
     def serve_index():
         index_file = frontend_dir / "index.html"
         if index_file.exists():
             return FileResponse(index_file, headers={"Cache-Control": "no-cache, must-revalidate"})
         return {"message": "Frontend index.html ready."}
+
+    @app.get("/about")
+    @app.get("/about.html")
+    def serve_about():
+        f = frontend_dir / "about.html"
+        if f.exists():
+            return FileResponse(f, headers={"Cache-Control": "no-cache, must-revalidate"})
+        raise HTTPException(status_code=404, detail="About page not found")
+
+    @app.get("/services")
+    @app.get("/services.html")
+    def serve_services():
+        f = frontend_dir / "services.html"
+        if f.exists():
+            return FileResponse(f, headers={"Cache-Control": "no-cache, must-revalidate"})
+        raise HTTPException(status_code=404, detail="Services page not found")
+
+    @app.get("/blog")
+    @app.get("/blog.html")
+    def serve_blog():
+        f = frontend_dir / "blog.html"
+        if f.exists():
+            return FileResponse(f, headers={"Cache-Control": "no-cache, must-revalidate"})
+        raise HTTPException(status_code=404, detail="Blog page not found")
 
     @app.get("/signup.html")
     @app.get("/signup")
