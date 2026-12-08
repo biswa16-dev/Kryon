@@ -3245,9 +3245,9 @@
         <div class="tab-header">
           <div>
             <h2>Empirical RAG Benchmark Study</h2>
-            <p style="color: var(--sub); font-size: 13.5px; margin-top: 4px;">Systematic measurement: Chunk size, overlap, hybrid BM25+dense search, and re-ranking ablation on 25 labelled questions.</p>
+            <p style="color: var(--sub); font-size: 13.5px; margin-top: 4px;">Systematic measurement: Chunk size, overlap, hybrid BM25+dense search, and re-ranking ablation on 130 labelled questions.</p>
           </div>
-          <button class="btn-send" onclick="runBenchmarkSuite()">Re-run Benchmarks</button>
+          <button class="btn-send" id="btn-run-benchmarks" onclick="runBenchmarkSuite()">Re-run Benchmarks</button>
         </div>
 
         <div id="exp-table-container">
@@ -4839,9 +4839,12 @@
 
     async function fetchExperiments() {
       const container = document.getElementById("exp-table-container");
+      container.innerHTML = `<div style="padding: 20px; text-align: center;"><div class="pulse-dot" style="margin: 0 auto 10px auto;"></div><p style="color: var(--sub);">Loading benchmark results...</p></div>`;
       try {
         const res = await fetch("/api/v1/experiments");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (!data || !Array.isArray(data.experiments)) throw new Error("Invalid benchmark payload");
         renderExperimentsTable(container, data.experiments);
       } catch (err) {
         container.innerHTML = `<p style="color:#dc2626;">Error loading experiments: ${err.message}</p>`;
@@ -4850,13 +4853,19 @@
 
     async function runBenchmarkSuite() {
       const container = document.getElementById("exp-table-container");
-      container.innerHTML = `<div style="padding: 20px; text-align: center;"><div class="pulse-dot" style="margin: 0 auto 10px auto;"></div><p>Executing 8 pipeline experiment variations across 25 labelled questions...</p></div>`;
+      const btn = document.getElementById("btn-run-benchmarks");
+      if (btn) { btn.disabled = true; btn.style.opacity = "0.65"; }
+      container.innerHTML = `<div style="padding: 20px; text-align: center;"><div class="pulse-dot" style="margin: 0 auto 10px auto;"></div><p>Executing 8 pipeline experiment variations across 130 labelled questions...</p></div>`;
       try {
         const res = await fetch("/api/v1/experiments/run", { method: "POST" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (!data || !Array.isArray(data.experiments)) throw new Error("Invalid benchmark payload");
         renderExperimentsTable(container, data.experiments);
       } catch (err) {
         container.innerHTML = `<p style="color:#dc2626;">Error running benchmarks: ${err.message}</p>`;
+      } finally {
+        if (btn) { btn.disabled = false; btn.style.opacity = ""; }
       }
     }
 

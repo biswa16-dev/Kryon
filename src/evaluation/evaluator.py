@@ -80,7 +80,8 @@ class RAGEvaluator:
 
         retriever = HybridRetriever(vector_store, bm25)
         reranker = CrossEncoderReRanker() if use_reranker else None
-        generator = GroundedRAGGenerator(confidence_threshold=confidence_threshold)
+        # Skip network/heavy neural weights during 1,040-query ablation sweeps to keep benchmarks fast & zero-cost
+        generator = GroundedRAGGenerator(confidence_threshold=confidence_threshold, load_model=False)
 
         # 3. Evaluate Questions
         questions = self.load_questions()

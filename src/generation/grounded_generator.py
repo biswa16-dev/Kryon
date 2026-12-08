@@ -52,6 +52,7 @@ class GroundedRAGGenerator:
         model_dir: str = "models/kryon-academic-t5",
         max_context_chars: int = 1200,
         max_new_tokens: int = 300,
+        load_model: bool = True,
     ):
         if confidence_threshold is None:
             try:
@@ -64,11 +65,11 @@ class GroundedRAGGenerator:
         self.max_context_chars = max_context_chars
         self.max_new_tokens = max_new_tokens
         self.model_dir = Path(model_dir)
-        self.enable_local_model = os.getenv("ENABLE_LOCAL_MODEL", "true").lower() in ("true", "1", "yes")
-        self.enable_ct2_model = os.getenv("ENABLE_CT2_MODEL", "true").lower() in ("true", "1", "yes")
+        self.enable_local_model = load_model and os.getenv("ENABLE_LOCAL_MODEL", "true").lower() in ("true", "1", "yes")
+        self.enable_ct2_model = load_model and os.getenv("ENABLE_CT2_MODEL", "true").lower() in ("true", "1", "yes")
         self.ct2_model_dir = Path(os.getenv("CT2_MODEL_DIR", "models/kryon-academic-t5-ct2"))
-        self.hf_model_repo = os.getenv("HF_MODEL_REPO", "").strip()
-        self.remote_model_url = os.getenv("REMOTE_MODEL_URL", "").strip().rstrip("/")
+        self.hf_model_repo = os.getenv("HF_MODEL_REPO", "").strip() if load_model else ""
+        self.remote_model_url = os.getenv("REMOTE_MODEL_URL", "").strip().rstrip("/") if load_model else ""
         self.remote_model_token = os.getenv("REMOTE_MODEL_TOKEN", "").strip()
         try:
             self.remote_model_timeout = float(os.getenv("REMOTE_MODEL_TIMEOUT", "22.0"))
@@ -84,7 +85,10 @@ class GroundedRAGGenerator:
         self._ct2_loading = False
         self._ct2_ready_event = threading.Event()
         self._ct2_infer_lock = threading.Lock()
-        self._load_model()
+        if load_model:
+            self._load_model()
+        else:
+            self._ct2_ready_event.set()
 
     @staticmethod
     def _trim_memory() -> None:
