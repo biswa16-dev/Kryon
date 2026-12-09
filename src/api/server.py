@@ -825,6 +825,13 @@ if frontend_dir.exists():
             )
         return JSONResponse(status_code=404, content={"detail": "config.js not found"})
 
+    @app.get("/site.webmanifest")
+    def serve_webmanifest():
+        f = frontend_dir / "site.webmanifest"
+        if f.exists():
+            return FileResponse(f, media_type="application/manifest+json; charset=utf-8", headers={"Cache-Control": "no-cache, must-revalidate"})
+        raise HTTPException(status_code=404, detail="site.webmanifest not found")
+
     @app.get("/favicon.ico")
     def serve_favicon():
         fav = frontend_dir / "static" / "favicon.ico"

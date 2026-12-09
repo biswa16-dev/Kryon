@@ -10,9 +10,12 @@
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://kryon-rag.web.app/" />
   <link rel="alternate" type="text/plain" title="LLMs Context (llms.txt)" href="https://kryon-rag.web.app/llms.txt" />
+  <meta name="application-name" content="Kryon" />
+  <meta name="theme-color" content="#0e1117" />
+  <meta name="thumbnail" content="https://kryon-rag.web.app/static/kryon-square.png" />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="en_US" />
-  <meta property="og:site_name" content="Kryon Academic AI" />
+  <meta property="og:site_name" content="Kryon" />
   <meta property="og:title" content="Kryon — Citation-Backed Academic RAG AI Assistant" />
   <meta property="og:description" content="Ask questions about academic regulations, attendance rules, grading systems, and syllabi with verified source citations and zero hallucinations." />
   <meta property="og:url" content="https://kryon-rag.web.app/" />
@@ -21,7 +24,7 @@
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Kryon Academic AI — Citation-Backed Academic RAG Intelligence" />
+  <meta property="og:image:alt" content="Kryon — Academic RAG AI Assistant" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Kryon — Citation-Backed Academic RAG AI Assistant" />
   <meta name="twitter:description" content="Zero-hallucination academic regulations, attendance, grading, and syllabus AI assistant backed by official citations." />
@@ -29,28 +32,92 @@
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "WebApplication",
-    "name": "Kryon",
-    "alternateName": ["Kryon AI", "Kryon RAG", "Kryon Academic AI"],
-    "url": "https://kryon-rag.web.app/",
-    "inLanguage": "en",
-    "applicationCategory": "EducationalApplication",
-    "operatingSystem": "Web",
-    "keywords": "Kryon, Kryon AI, Kryon RAG, Academic RAG Assistant, University Regulations, Attendance Policy, CGPA Rules, Syllabus Search, Hybrid FAISS BM25, Flan-T5 LoRA",
-    "description": "Citation-backed Academic Retrieval-Augmented Generation (RAG) AI assistant for university academic regulations, examination policies, syllabi, and placement eligibility.",
-    "sameAs": [
-      "https://github.com/biswa16-dev/Kryon",
-      "https://huggingface.co/biswa-16/kryon-academic-t5"
-    ],
-    "author": {
-      "@type": "Person",
-      "name": "Biswajit Nayak"
-    }
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://kryon-rag.web.app/#website",
+        "url": "https://kryon-rag.web.app/",
+        "name": "Kryon",
+        "alternateName": ["Kryon Academic AI", "Kryon RAG", "Kryon AI"],
+        "inLanguage": "en",
+        "description": "Kryon is a citation-backed Academic RAG AI assistant grounded in university regulations, attendance policies, grading rules, and CS syllabi.",
+        "publisher": {
+          "@id": "https://kryon-rag.web.app/#organization"
+        }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://kryon-rag.web.app/#organization",
+        "name": "Kryon",
+        "alternateName": "Kryon Academic AI",
+        "url": "https://kryon-rag.web.app/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://kryon-rag.web.app/static/icon-512x512.png",
+          "width": 512,
+          "height": 512
+        },
+        "founder": {
+          "@type": "Person",
+          "name": "Biswajit Nayak"
+        },
+        "sameAs": [
+          "https://github.com/biswa16-dev/Kryon",
+          "https://huggingface.co/biswa-16/kryon-academic-t5"
+        ]
+      },
+      {
+        "@type": "WebPage",
+        "@id": "https://kryon-rag.web.app/#webpage",
+        "url": "https://kryon-rag.web.app/",
+        "name": "Kryon — Academic RAG AI Assistant",
+        "inLanguage": "en",
+        "isPartOf": {
+          "@id": "https://kryon-rag.web.app/#website"
+        },
+        "thumbnailUrl": "https://kryon-rag.web.app/static/kryon-square.png",
+        "primaryImageOfPage": {
+          "@type": "ImageObject",
+          "url": "https://kryon-rag.web.app/static/kryon-square.png",
+          "width": 800,
+          "height": 800
+        }
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://kryon-rag.web.app/#webapp",
+        "name": "Kryon",
+        "alternateName": ["Kryon AI", "Kryon RAG", "Kryon Academic AI"],
+        "url": "https://kryon-rag.web.app/",
+        "inLanguage": "en",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Web",
+        "image": "https://kryon-rag.web.app/static/og-banner.png",
+        "keywords": "Kryon, Kryon AI, Kryon RAG, Academic RAG Assistant, University Regulations, Attendance Policy, CGPA Rules, Syllabus Search, Hybrid FAISS BM25, Flan-T5 LoRA",
+        "description": "Citation-backed Academic Retrieval-Augmented Generation (RAG) AI assistant for university academic regulations, examination policies, syllabi, and placement eligibility.",
+        "sameAs": [
+          "https://github.com/biswa16-dev/Kryon",
+          "https://huggingface.co/biswa-16/kryon-academic-t5"
+        ],
+        "publisher": {
+          "@id": "https://kryon-rag.web.app/#organization"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Biswajit Nayak"
+        }
+      }
+    ]
   }
   </script>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18'%3E%3Cpath fill='%23111111' d='M2 0h4v18H2zM7 9c3-1 5-4 6-9h3c-1 5-3 8-6 9 3 1 5 4 6 9h-3c-1-5-3-8-6-9z'/%3E%3C/svg%3E">
-  <link rel="alternate icon" type="image/png" href="/static/favicon.ico">
-  <link rel="alternate icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="48x48" href="/static/favicon-48x48.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="/static/favicon-96x96.png">
+  <link rel="icon" type="image/png" sizes="144x144" href="/static/favicon-144x144.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192x192.png">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet">
@@ -143,12 +210,16 @@
       gap: clamp(16px, 2.2vw, 32px);
     }
 
-    .nav-links span {
+    .nav-links span,
+    .nav-links a {
       color: #3a3a3a;
       font-weight: 400;
-      cursor: default;
-      user-select: none;
-      pointer-events: none;
+      text-decoration: none;
+      transition: color 0.18s ease;
+    }
+
+    .nav-links a:hover {
+      color: #111111;
     }
 
     .nav-actions {
@@ -2730,11 +2801,11 @@
       </a>
 
       <div class="nav-links">
-        <span>Assistant</span>
-        <span>Regulations</span>
-        <span>Syllabus</span>
-        <span>Benchmarks</span>
-        <span>Grounding</span>
+        <a href="#assistant" onclick="handleHeroCtaClick(event)">Assistant</a>
+        <a href="/services">Services</a>
+        <a href="/blog">Blog</a>
+        <a href="/about">About</a>
+        <a href="#landing-features">Capabilities</a>
       </div>
 
       <div class="nav-actions">
