@@ -6,13 +6,15 @@
 
 *Fully self-hosted · Hybrid FAISS + Okapi BM25 Retrieval · Cross-Encoder Re-Ranking · LoRA Fine-Tuned `Flan-T5` · Docker Ready*
 
+**Live Website:** [https://kryon-rag.web.app/](https://kryon-rag.web.app/) &nbsp;|&nbsp; **Developer:** [Biswajit Nayak](https://github.com/biswa16-dev) &nbsp;|&nbsp; **Model Weights:** [biswa-16/kryon-academic-t5](https://huggingface.co/biswa-16/kryon-academic-t5)
+
 </div>
 
 ---
 
 ## Overview
 
-**Kryon** is an end-to-end, self-hosted question-answering platform engineered for high-stakes academic policy and curriculum documents where fabricated answers are unacceptable. Rather than relying on unconstrained external LLM APIs, Kryon enforces strict **evidence grounding**: every response is synthesized from verified institutional documents and backed by inline source citations (`[Source: document, §Section, Page N]`).
+**Kryon** ([https://kryon-rag.web.app/](https://kryon-rag.web.app/)), created and developed by **Biswajit Nayak**, is an end-to-end, self-hosted question-answering platform engineered for high-stakes academic policy and curriculum documents where fabricated answers are unacceptable. Rather than relying on unconstrained external LLM APIs, Kryon enforces strict **evidence grounding**: every response is synthesized from verified institutional documents and backed by inline source citations (`[Source: document, §Section, Page N]`).
 
 When retrieved evidence falls below a calibrated confidence threshold, Kryon's **Refusal Gate** explicitly declines out-of-scope or unsupported queries (such as campus dining, hostel rules, or unrelated trivia) instead of guessing.
 
@@ -254,3 +256,12 @@ Interactive Swagger documentation is available at `http://localhost:8000/docs` w
 | `POST` | `/api/v1/auth/reset-password` | Complete password reset using an OTP-verified `reset_token` |
 | `GET` | `/api/v1/auth/google/status` | Check whether Google OAuth 2.0 credentials are configured |
 | `GET` | `/api/v1/auth/google/login` | Initiate Google OAuth 2.0 login/signup flow |
+
+---
+
+## Developer & Live Deployment
+
+- **Developer / Author:** Biswajit Nayak ([GitHub @biswa16-dev](https://github.com/biswa16-dev))
+- **Live Web App:** [https://kryon-rag.web.app/](https://kryon-rag.web.app/) ([About](https://kryon-rag.web.app/about) · [Services](https://kryon-rag.web.app/services) · [Engineering Blog](https://kryon-rag.web.app/blog))
+- **Source Repository:** [https://github.com/biswa16-dev/Kryon](https://github.com/biswa16-dev/Kryon)
+- **Hugging Face Model:** [https://huggingface.co/biswa-16/kryon-academic-t5](https://huggingface.co/biswa-16/kryon-academic-t5)
