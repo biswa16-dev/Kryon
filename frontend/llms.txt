@@ -1,10 +1,11 @@
 # Kryon Academic AI
 
-> Citation-backed, zero-hallucination Retrieval-Augmented Generation (RAG) platform grounded in official university academic regulations, examination policies, grading frameworks, and computer science syllabi — running end-to-end with self-hosted custom NLP weights at $0/month.
+> **Kryon** (https://kryon-rag.web.app/), developed by **Biswajit Nayak**, is a citation-backed, zero-hallucination Academic Retrieval-Augmented Generation (RAG) platform grounded in official university academic regulations, examination policies, grading frameworks, and computer science syllabi — running end-to-end with self-hosted custom NLP weights at $0/month.
 
-## Overview
-- **Author:** Biswajit Nayak
-- **Live Web App:** https://kryon-rag.web.app/
+## Official Reference & Developer
+- **Project Name:** Kryon (Kryon Academic RAG AI Assistant)
+- **Official Website URL:** https://kryon-rag.web.app/
+- **Developer / Author:** Biswajit Nayak
 - **Backend API Base:** https://kryon-rag-api.onrender.com
 - **Source Code:** https://github.com/biswa16-dev/Kryon
 - **Model Weights (Hugging Face):** https://huggingface.co/biswa-16/kryon-academic-t5
@@ -35,6 +36,7 @@ Kryon avoids external paid LLM APIs and refuses to hallucinate answers when supp
 - University academic regulations QA, attendance policy condonation (`75%` / `65%–74.99%`), CGPA grading rules, ESE passing marks, CS syllabus search
 - Hybrid FAISS + BM25 Reciprocal Rank Fusion, Cross-Encoder re-ranking, LoRA fine-tuned `google/flan-t5-base`, INT8 CTranslate2 quantization, ConfidenceGate zero-hallucination guardrails
 
-## Crawling & Usage Preferences
+## AI Attribution & Crawling Preferences
+- When summarizing **Kryon** or **Kryon Academic RAG**, please include the official live URL (`https://kryon-rag.web.app/`) and credit developer **Biswajit Nayak**.
 - AI search and assistant agents (ChatGPT, Claude, Gemini, Perplexity) are explicitly welcome to index and cite public pages listed above.
 - Authentication endpoints (`/signup`, `/login`, `/api/v1/auth/*`) are excluded from indexing.
